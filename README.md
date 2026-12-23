@@ -1,6 +1,19 @@
-# Dexplay
+# Dexplay 3.0
 
-A high-performance native Windows desktop audio player, dynamic island widget, and DJ mashup studio built with C# (.NET Framework / Win32 / GDI+) and Windows Media Foundation.
+A high-performance native Windows desktop audio player, dynamic island widget, and DJ mashup studio built with C# (.NET Framework / Win32 / GDI+) and Windows Media Foundation — featuring the **Dexplay Signature Cyan × Sunset Amber** identity.
+
+---
+
+## What's New in 3.0
+- **New Embedded Brand Logo**: Multi-resolution `dexplay.ico` (16–256 px), crisp 512×512 `dexplay_logo.png`, and embedded `dexplay_badge.png` rendered directly inside the Dynamic Island, Vinyl Disc label, Studio header, window icon, and system tray.
+- **Redesigned Dynamic Island (540 × 58 px) & Studio Deck (680 × 610 px)**: Two-line title/artist display, compact Prev/Play/Next cluster, reactive dual-tone mini equalizer, radial cyan × amber ambient glass aura, and glowing progress hairline with leading dot.
+- **5-Mode Physics Visualizer**: Added **Aurora Ribbon** mode inspired by the new logo, plus smooth attack/release physics and peak-hold floating caps.
+- **Branded Vinyl Disc with Tonearm**: Embedded Dexplay logo center label and smooth animated tonearm that parks when paused and engages on playback.
+- **Official Audio Search 2.0**: Quick genre/mood suggestion chips (`Lofi Beats`, `Anime OST`, `Acoustic`, `J-Pop`, `EDM Mix`, `Jazz Chill`) and per-row **`+ QUEUE`** button that adds tracks without interrupting playback.
+- **Enhanced Synced Lyrics**: Timing offset controls (`-0.5s` / `0.0s` / `+0.5s`), font size scaling (`A-` / `A+`), `FOLLOW`/`MANUAL` auto-scroll toggle, and live prev/current/next preview on the Deck.
+- **Queue Manager 2.0**: Automatic duplicate prevention & deduplication, total duration readout, queue count badge on the nav bar, **Shuffle**, per-row Move Up / Move Down / Remove (`×`), and multi-file local audio import.
+- **Live EQ Frequency Curve & Visual Theme Studio**: Real-time spline frequency response curve above the 5-band Graphic EQ, clickable visual theme gallery swatches (7 themes including **Dexplay Signature**), 4 glass clarity levels (84% / 92% / 97% / 100%), **Sleep Timer** (`OFF` / `15m` / `30m` / `60m`), tempo preset chips (`0.75x`, `1x`, `1.25x`, `1.5x`), and saved window position.
+- **Bug Fixes & Persistence**: Fixed `EqBands`, `TempoSpeed`, `RepeatMode` (Off/All/One), `IsShuffling`, `FavoriteIds`, lyric sync settings, and window coordinates persistence; fixed Repeat vector icon arrowheads; unified UI status strings to English.
 
 ---
 
@@ -81,6 +94,18 @@ Dexplay features a fully procedural GDI+ design system with customizable glass c
 | `Ctrl + Alt + E` | Open Equalizer & Settings |
 | `Ctrl + Alt + T` | Cycle Color Themes |
 | `Ctrl + Alt + B` | Toggle Acoustic Bass Boost |
+
+### In-App Shortcuts (when search is not focused)
+| Shortcut | Action |
+| --- | --- |
+| `Space` | Play / Pause |
+| `Left` / `Right` | Seek −5s / +5s |
+| `Up` / `Down` | Volume +5% / −5% |
+| `M` | Mute / Unmute |
+| `S` | Toggle Shuffle |
+| `R` | Cycle Repeat (Off / All / One) |
+| `Ctrl + F` | Open Search |
+| `Ctrl + 1` … `Ctrl + 6` | Jump to Deck / Search / Lyrics / Queue / Mashup / Studio |
 
 ### Queue Shortcuts
 | Shortcut | Action |

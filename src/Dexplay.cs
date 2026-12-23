@@ -23,18 +23,140 @@ using System.Windows.Media;
 using LinearGradientBrush = System.Drawing.Drawing2D.LinearGradientBrush;
 
 [assembly: AssemblyTitle("Dexplay")]
-[assembly: AssemblyDescription("Crystal Clear Desktop Dynamic Music Island & Audio Player")]
+[assembly: AssemblyDescription("Dexplay 3.0 — Apex Desktop Dynamic Music Island & Audio Studio")]
 [assembly: AssemblyCompany("Dexplay")]
 [assembly: AssemblyProduct("Dexplay Desktop Music Island")]
 [assembly: AssemblyCopyright("Copyright © 2026 Dexplay")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyVersion("3.0.0.0")]
+[assembly: AssemblyFileVersion("3.0.0.0")]
 
 namespace Dexplay
 {
     // ========================================================================
-    // 0. Crystal Clear Glassmorphic Graphics Helpers
+    // 0. Embedded Brand Logo Loader & Glassmorphic Graphics Helpers
     // ========================================================================
+    public static class BrandAssets
+    {
+        private static Image _logoImage = null;
+        private static bool _loaded = false;
+
+        public static Image GetLogoImage()
+        {
+            if (_loaded) return _logoImage;
+            _loaded = true;
+            try
+            {
+                Assembly asm = Assembly.GetExecutingAssembly();
+                using (Stream st = asm.GetManifestResourceStream("Dexplay.LogoBadge.png"))
+                {
+                    if (st != null)
+                    {
+                        using (Image tmp = Image.FromStream(st))
+                        {
+                            _logoImage = new Bitmap(tmp);
+                        }
+                        return _logoImage;
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                string diskPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"assets\dexplay_logo.png");
+                if (File.Exists(diskPath))
+                {
+                    using (Image tmp = Image.FromFile(diskPath))
+                    {
+                        _logoImage = new Bitmap(tmp);
+                    }
+                }
+            }
+            catch { }
+            return _logoImage;
+        }
+    }
+
+    public class BrandLogoControl : Control
+    {
+        public bool IsPlaying { get; set; }
+        public System.Drawing.Color AccentColor { get; set; }
+        public System.Drawing.Color SecondaryColor { get; set; }
+        public bool ShowPulseRing { get; set; }
+        private float _pulse = 0f;
+        private bool _isHovered = false;
+
+        public BrandLogoControl()
+        {
+            this.SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            this.DoubleBuffered = true;
+            this.BackColor = System.Drawing.Color.Transparent;
+            this.AccentColor = System.Drawing.Color.FromArgb(0, 212, 255);
+            this.SecondaryColor = System.Drawing.Color.FromArgb(255, 122, 24);
+            this.ShowPulseRing = true;
+            this.Cursor = Cursors.Hand;
+            this.MouseEnter += (s, e) => { _isHovered = true; Invalidate(); };
+            this.MouseLeave += (s, e) => { _isHovered = false; Invalidate(); };
+        }
+
+        public void SetPulse(float phase)
+        {
+            _pulse = phase;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            GlassGfx.ApplyCrisp(g);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+
+            int sz = Math.Min(this.Width, this.Height);
+            float pad = ShowPulseRing ? 2.5f : 0.5f;
+            float drawSz = Math.Max(4f, sz - pad * 2f);
+            RectangleF imgRect = new RectangleF((this.Width - drawSz) / 2f, (this.Height - drawSz) / 2f, drawSz, drawSz);
+
+            if (ShowPulseRing && (IsPlaying || _isHovered))
+            {
+                float alphaF = IsPlaying ? (0.45f + 0.35f * (float)Math.Sin(_pulse)) : 0.40f;
+                int a = Math.Max(20, Math.Min(210, (int)(alphaF * 255)));
+                RectangleF ringRect = new RectangleF(imgRect.X - 1.5f, imgRect.Y - 1.5f, imgRect.Width + 3f, imgRect.Height + 3f);
+                using (GraphicsPath rp = GlassGfx.CreateRoundRect(ringRect, drawSz * 0.26f))
+                using (LinearGradientBrush rb = new LinearGradientBrush(ringRect,
+                    System.Drawing.Color.FromArgb(a, AccentColor),
+                    System.Drawing.Color.FromArgb(a, SecondaryColor), 45f))
+                using (System.Drawing.Pen pen = new System.Drawing.Pen(rb, 1.8f))
+                {
+                    g.DrawPath(pen, rp);
+                }
+            }
+
+            Image logo = BrandAssets.GetLogoImage();
+            if (logo != null)
+            {
+                g.DrawImage(logo, imgRect);
+            }
+            else
+            {
+                using (GraphicsPath dp = GlassGfx.CreateRoundRect(imgRect, drawSz * 0.24f))
+                using (LinearGradientBrush db = new LinearGradientBrush(imgRect, AccentColor, SecondaryColor, 45f))
+                {
+                    g.FillPath(db, dp);
+                }
+                using (SolidBrush wb = new SolidBrush(System.Drawing.Color.White))
+                {
+                    float cx = this.Width / 2f;
+                    float cy = this.Height / 2f;
+                    float ps = drawSz * 0.22f;
+                    g.FillPolygon(wb, new PointF[] {
+                        new PointF(cx - ps * 0.55f, cy - ps),
+                        new PointF(cx - ps * 0.55f, cy + ps),
+                        new PointF(cx + ps * 0.95f, cy)
+                    });
+                }
+            }
+        }
+    }
+
     public static class GlassGfx
     {
         public static void ApplyCrisp(Graphics g)
@@ -181,7 +303,13 @@ namespace Dexplay
         Next,
         Volume,
         Repeat,
-        Clear
+        RepeatOne,
+        Shuffle,
+        Heart,
+        Clear,
+        MoveUp,
+        MoveDown,
+        Timer
     }
 
     public class VectorButton : Panel
@@ -239,7 +367,7 @@ namespace Dexplay
                     }
                 }
 
-                using (LinearGradientBrush orbBrush = new LinearGradientBrush(orbRect, topCol, botCol, 90f))
+                using (LinearGradientBrush orbBrush = new LinearGradientBrush(orbRect, topCol, botCol, 135f))
                 {
                     g.FillEllipse(orbBrush, orbRect);
                 }
@@ -397,9 +525,78 @@ namespace Dexplay
                         }
                         break;
                     case VectorIconType.Repeat:
+                    case VectorIconType.RepeatOne:
                         pen.Width = 1.6f;
-                        g.DrawArc(pen, cx - 5.5f, cy - 4.5f, 11f, 9f, 200, 145);
-                        g.DrawArc(pen, cx - 5.5f, cy - 4.5f, 11f, 9f, 20, 145);
+                        // Top horizontal arrow going right
+                        g.DrawLine(pen, cx - 5.2f, cy - 3.6f, cx + 4.2f, cy - 3.6f);
+                        g.DrawLine(pen, cx + 2.2f, cy - 5.8f, cx + 4.6f, cy - 3.6f);
+                        g.DrawLine(pen, cx + 2.2f, cy - 1.4f, cx + 4.6f, cy - 3.6f);
+                        // Right side curl down
+                        g.DrawArc(pen, cx + 2.2f, cy - 3.6f, 4.4f, 7.2f, -90, 120);
+                        // Bottom horizontal arrow going left
+                        g.DrawLine(pen, cx + 5.2f, cy + 3.6f, cx - 4.2f, cy + 3.6f);
+                        g.DrawLine(pen, cx - 2.2f, cy + 1.4f, cx - 4.6f, cy + 3.6f);
+                        g.DrawLine(pen, cx - 2.2f, cy + 5.8f, cx - 4.6f, cy + 3.6f);
+                        // Left side curl up
+                        g.DrawArc(pen, cx - 6.6f, cy - 3.6f, 4.4f, 7.2f, 90, 120);
+                        if (IconType == VectorIconType.RepeatOne)
+                        {
+                            using (Font rf = new Font("Segoe UI", 6.2f, FontStyle.Bold))
+                            {
+                                TextRenderer.DrawText(g, "1", rf, new Rectangle((int)(cx - 4), (int)(cy - 5), 9, 10), icCol,
+                                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                            }
+                        }
+                        break;
+                    case VectorIconType.Shuffle:
+                        pen.Width = 1.6f;
+                        g.DrawBezier(pen,
+                            new PointF(cx - 5.5f, cy - 3.6f),
+                            new PointF(cx - 1.0f, cy - 3.6f),
+                            new PointF(cx + 0.5f, cy + 3.6f),
+                            new PointF(cx + 4.6f, cy + 3.6f));
+                        g.DrawBezier(pen,
+                            new PointF(cx - 5.5f, cy + 3.6f),
+                            new PointF(cx - 1.0f, cy + 3.6f),
+                            new PointF(cx + 0.5f, cy - 3.6f),
+                            new PointF(cx + 4.6f, cy - 3.6f));
+                        g.DrawLine(pen, cx + 2.8f, cy - 5.4f, cx + 5.2f, cy - 3.6f);
+                        g.DrawLine(pen, cx + 2.8f, cy - 1.8f, cx + 5.2f, cy - 3.6f);
+                        g.DrawLine(pen, cx + 2.8f, cy + 1.8f, cx + 5.2f, cy + 3.6f);
+                        g.DrawLine(pen, cx + 2.8f, cy + 5.4f, cx + 5.2f, cy + 3.6f);
+                        break;
+                    case VectorIconType.Heart:
+                        using (GraphicsPath hp = new GraphicsPath())
+                        {
+                            hp.AddBezier(cx, cy + 5.2f, cx - 7.0f, cy + 1.0f, cx - 6.8f, cy - 5.5f, cx, cy - 2.2f);
+                            hp.AddBezier(cx, cy - 2.2f, cx + 6.8f, cy - 5.5f, cx + 7.0f, cy + 1.0f, cx, cy + 5.2f);
+                            hp.CloseFigure();
+                            if (IsActive) g.FillPath(brush, hp);
+                            else g.DrawPath(pen, hp);
+                        }
+                        break;
+                    case VectorIconType.MoveUp:
+                        pen.Width = 1.7f;
+                        g.DrawLines(pen, new PointF[] {
+                            new PointF(cx - 4f, cy + 2f),
+                            new PointF(cx, cy - 2.5f),
+                            new PointF(cx + 4f, cy + 2f)
+                        });
+                        break;
+                    case VectorIconType.MoveDown:
+                        pen.Width = 1.7f;
+                        g.DrawLines(pen, new PointF[] {
+                            new PointF(cx - 4f, cy - 2f),
+                            new PointF(cx, cy + 2.5f),
+                            new PointF(cx + 4f, cy - 2f)
+                        });
+                        break;
+                    case VectorIconType.Timer:
+                        pen.Width = 1.5f;
+                        g.DrawEllipse(pen, cx - 5f, cy - 4.5f, 10f, 10f);
+                        g.DrawLine(pen, cx, cy - 4.5f, cx, cy - 6.2f);
+                        g.DrawLine(pen, cx, cy + 0.5f, cx, cy - 2.2f);
+                        g.DrawLine(pen, cx, cy + 0.5f, cx + 2.5f, cy + 1.8f);
                         break;
                 }
             }
@@ -601,6 +798,7 @@ namespace Dexplay
         private string[] _labels = new string[] { "DECK", "SEARCH", "LYRICS", "QUEUE", "MASHUP", "STUDIO" };
         private int _selectedIndex = 0;
         private int _hoverIndex = -1;
+        public int QueueBadgeCount { get; set; }
 
         public System.Drawing.Color AccentColor { get; set; }
         public System.Drawing.Color SecondaryColor { get; set; }
@@ -702,18 +900,24 @@ namespace Dexplay
                 float sx = pad + i * segW + 1f;
                 RectangleF segRect = new RectangleF(sx, pad, segW - 2f, segH);
 
+                string labelText = _labels[i];
+                if (i == 3 && QueueBadgeCount > 0)
+                {
+                    labelText = "QUEUE · " + QueueBadgeCount;
+                }
+
                 if (i == _selectedIndex)
                 {
                     using (GraphicsPath p = GlassGfx.CreateRoundRect(segRect, 9f))
                     using (LinearGradientBrush fill = new LinearGradientBrush(segRect,
-                        GlassGfx.Blend(AccentColor, SecondaryColor, 0.25f), AccentColor, 90f))
-                    using (System.Drawing.Pen rim = new System.Drawing.Pen(System.Drawing.Color.FromArgb(175, 255, 255, 255), 1f))
+                        AccentColor, GlassGfx.Blend(AccentColor, SecondaryColor, 0.55f), 0f))
+                    using (System.Drawing.Pen rim = new System.Drawing.Pen(System.Drawing.Color.FromArgb(185, 255, 255, 255), 1f))
                     {
                         g.FillPath(fill, p);
                         g.DrawPath(rim, p);
                     }
-                    TextRenderer.DrawText(g, _labels[i], this.Font, Rectangle.Round(segRect),
-                        System.Drawing.Color.FromArgb(10, 14, 22),
+                    TextRenderer.DrawText(g, labelText, this.Font, Rectangle.Round(segRect),
+                        System.Drawing.Color.FromArgb(8, 13, 22),
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                 }
                 else
@@ -721,7 +925,7 @@ namespace Dexplay
                     if (i == _hoverIndex)
                     {
                         using (GraphicsPath p = GlassGfx.CreateRoundRect(segRect, 9f))
-                        using (SolidBrush hoverB = new SolidBrush(System.Drawing.Color.FromArgb(24, 255, 255, 255)))
+                        using (SolidBrush hoverB = new SolidBrush(System.Drawing.Color.FromArgb(26, 255, 255, 255)))
                         {
                             g.FillPath(hoverB, p);
                         }
@@ -729,7 +933,7 @@ namespace Dexplay
                     System.Drawing.Color txtCol = (i == _hoverIndex)
                         ? System.Drawing.Color.White
                         : System.Drawing.Color.FromArgb(178, 196, 218);
-                    TextRenderer.DrawText(g, _labels[i], this.Font, Rectangle.Round(segRect), txtCol,
+                    TextRenderer.DrawText(g, labelText, this.Font, Rectangle.Round(segRect), txtCol,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                 }
             }
@@ -746,11 +950,13 @@ namespace Dexplay
         private int _val = 0;
         private bool _isDragging = false;
         private bool _isHovered = false;
-        public System.Drawing.Color AccentColor = System.Drawing.Color.FromArgb(103, 232, 249);
-        public System.Drawing.Color SecondaryColor = System.Drawing.Color.FromArgb(224, 242, 254);
+        private int _hoverX = -1;
+        public System.Drawing.Color AccentColor = System.Drawing.Color.FromArgb(0, 212, 255);
+        public System.Drawing.Color SecondaryColor = System.Drawing.Color.FromArgb(255, 122, 24);
         public System.Drawing.Color TrackColor = System.Drawing.Color.FromArgb(40, 255, 255, 255);
         public System.Drawing.Color ThumbColor = System.Drawing.Color.White;
         public bool IsCenterZero = false;
+        public Func<int, string> HoverLabelFormatter = null;
 
         public event EventHandler ValueChanged;
         public event EventHandler UserSeek;
@@ -781,7 +987,7 @@ namespace Dexplay
             this.Cursor = Cursors.Hand;
 
             this.MouseEnter += (s, e) => { _isHovered = true; Invalidate(); };
-            this.MouseLeave += (s, e) => { _isHovered = false; Invalidate(); };
+            this.MouseLeave += (s, e) => { _isHovered = false; _hoverX = -1; Invalidate(); };
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -790,6 +996,7 @@ namespace Dexplay
             if (e.Button == MouseButtons.Left)
             {
                 _isDragging = true;
+                _hoverX = e.X;
                 this.Capture = true;
                 UpdateValueFromMouse(e.X);
                 if (UserSeek != null) UserSeek(this, EventArgs.Empty);
@@ -799,9 +1006,14 @@ namespace Dexplay
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            _hoverX = e.X;
             if (_isDragging && (e.Button == MouseButtons.Left || this.Capture))
             {
                 UpdateValueFromMouse(e.X);
+                this.Invalidate();
+            }
+            else if (HoverLabelFormatter != null && _isHovered)
+            {
                 this.Invalidate();
             }
         }
@@ -905,10 +1117,45 @@ namespace Dexplay
             }
 
             using (SolidBrush thB = new SolidBrush(ThumbColor))
-            using (System.Drawing.Pen thRim = new System.Drawing.Pen(AccentColor, 1.3f))
+            using (System.Drawing.Pen thRim = new System.Drawing.Pen(AccentColor, 1.4f))
             {
                 g.FillEllipse(thB, thumbX - thumbR, cy - thumbR, thumbR * 2f, thumbR * 2f);
                 g.DrawEllipse(thRim, thumbX - thumbR, cy - thumbR, thumbR * 2f, thumbR * 2f);
+            }
+
+            // Optional floating hover/scrub preview indicator (e.g., timestamp)
+            if (HoverLabelFormatter != null && (_isHovered || _isDragging) && _hoverX >= 0)
+            {
+                float hPct = Math.Max(0f, Math.Min(1f, (float)(_hoverX - pad) / trackW));
+                int hVal = (int)Math.Round(_min + hPct * (_max - _min));
+                float hx = pad + hPct * trackW;
+                if (!_isDragging)
+                {
+                    using (SolidBrush hp = new SolidBrush(System.Drawing.Color.FromArgb(140, 255, 255, 255)))
+                    {
+                        g.FillRectangle(hp, hx - 0.7f, trackY - 2f, 1.4f, trackH + 4f);
+                    }
+                }
+                string hTxt = HoverLabelFormatter(hVal);
+                if (!string.IsNullOrEmpty(hTxt))
+                {
+                    using (Font hf = new Font("Consolas", 6.8f, FontStyle.Bold))
+                    {
+                        Size tsz = TextRenderer.MeasureText(hTxt, hf);
+                        float bw = tsz.Width + 6f;
+                        float bx = Math.Max(1f, Math.Min(this.Width - bw - 1f, hx - bw / 2f));
+                        RectangleF pillR = new RectangleF(bx, 0f, bw, 13f);
+                        using (GraphicsPath bp = GlassGfx.CreateRoundRect(pillR, 4f))
+                        using (SolidBrush bBg = new SolidBrush(System.Drawing.Color.FromArgb(225, 10, 16, 28)))
+                        using (System.Drawing.Pen bRim = new System.Drawing.Pen(System.Drawing.Color.FromArgb(150, AccentColor), 0.8f))
+                        {
+                            g.FillPath(bBg, bp);
+                            g.DrawPath(bRim, bp);
+                        }
+                        TextRenderer.DrawText(g, hTxt, hf, Rectangle.Round(pillR), System.Drawing.Color.White,
+                            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    }
+                }
             }
         }
     }
@@ -1223,6 +1470,22 @@ namespace Dexplay
             {
                 this.ClearButton.Location = new System.Drawing.Point(this.Width - 30, (this.Height - 24) / 2);
             }
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                if (this.InnerTextBox != null && !string.IsNullOrEmpty(Placeholder))
+                {
+                    SendMessage(this.InnerTextBox.Handle, 0x1501, (IntPtr)1, Placeholder); // EM_SETCUEBANNER
+                }
+            }
+            catch { }
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -2283,12 +2546,6 @@ namespace Dexplay
             float cy = this.Height / 2f;
             float maxHalfH = (this.Height / 2f) - 6f;
 
-            // Center hairline
-            using (System.Drawing.Pen cp = new System.Drawing.Pen(System.Drawing.Color.FromArgb(30, 255, 255, 255), 1f))
-            {
-                g.DrawLine(cp, padX, cy, this.Width - padX, cy);
-            }
-
             if (IsAnalyzing)
             {
                 using (Font f = new Font("Segoe UI", 7.4f, FontStyle.Bold))
@@ -2307,6 +2564,12 @@ namespace Dexplay
                         this.ClientRectangle, System.Drawing.Color.FromArgb(145, 165, 195), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                 }
                 return;
+            }
+
+            // Center hairline (drawn only when waveform peaks are visible!)
+            using (System.Drawing.Pen cp = new System.Drawing.Pen(System.Drawing.Color.FromArgb(30, 255, 255, 255), 1f))
+            {
+                g.DrawLine(cp, padX, cy, this.Width - padX, cy);
             }
 
             int count = Peaks.Length;
@@ -2352,15 +2615,17 @@ namespace Dexplay
         SpectrumBars = 0,
         StereoMirror = 1,
         Oscilloscope = 2,
-        DotMatrix = 3
+        DotMatrix = 3,
+        AuroraRibbon = 4
     }
 
     public class VisualizerPanel : Panel
     {
-        private float[] _bars = new float[36];
+        private float[] _bars = new float[40];
+        private float[] _peaks = new float[40];
         private double _phase = 0;
-        public System.Drawing.Color AccentColor = System.Drawing.Color.FromArgb(103, 232, 249);
-        public System.Drawing.Color SecondaryColor = System.Drawing.Color.FromArgb(224, 242, 254);
+        public System.Drawing.Color AccentColor = System.Drawing.Color.FromArgb(0, 212, 255);
+        public System.Drawing.Color SecondaryColor = System.Drawing.Color.FromArgb(255, 122, 24);
         public bool IsPlaying = false;
         public VisualizerMode Mode = VisualizerMode.SpectrumBars;
         private bool _isHovered = false;
@@ -2397,7 +2662,7 @@ namespace Dexplay
 
         public void CycleMode()
         {
-            Mode = (VisualizerMode)(((int)Mode + 1) % 4);
+            Mode = (VisualizerMode)(((int)Mode + 1) % 5);
             if (ModeChanged != null) ModeChanged(Mode);
             this.Invalidate();
         }
@@ -2410,18 +2675,32 @@ namespace Dexplay
 
         public void UpdateFrame()
         {
-            _phase += 0.15;
+            _phase += IsPlaying ? 0.17 : 0.06;
+            int maxH = Math.Max(16, this.Height - 6);
             for (int i = 0; i < _bars.Length; i++)
             {
+                float norm = (float)i / Math.Max(1, _bars.Length - 1);
+                float env = 0.62f + 0.38f * (float)Math.Sin(norm * Math.PI); // slight arch envelope
+                float target;
                 if (IsPlaying)
                 {
-                    float val = (float)((Math.Sin(_phase * 2.2 + i * 0.4) * 0.5 + 0.5) * 28 + (Math.Cos(_phase * 1.5 - i * 0.3) * 0.5 + 0.5) * 14 + 5);
-                    _bars[i] = val;
+                    float w1 = (float)(Math.Sin(_phase * 2.4 + i * 0.38) * 0.5 + 0.5);
+                    float w2 = (float)(Math.Cos(_phase * 1.6 - i * 0.52) * 0.5 + 0.5);
+                    float w3 = (float)(Math.Sin(_phase * 3.9 + i * 0.91) * 0.5 + 0.5);
+                    target = ((w1 * 0.50f + w2 * 0.30f + w3 * 0.20f) * env * (maxH * 0.92f)) + 5f;
                 }
                 else
                 {
-                    _bars[i] = (float)((Math.Sin(_phase * 0.9 + i * 0.3) * 0.5 + 0.5) * 7 + 4);
+                    target = (float)((Math.Sin(_phase * 1.1 + i * 0.28) * 0.5 + 0.5) * 6f + 3f);
                 }
+
+                // Smooth attack & organic gravity release
+                if (target > _bars[i]) _bars[i] = _bars[i] * 0.35f + target * 0.65f;
+                else _bars[i] = _bars[i] * 0.78f + target * 0.22f;
+
+                // Peak-hold physics
+                if (_bars[i] >= _peaks[i]) _peaks[i] = _bars[i];
+                else _peaks[i] = Math.Max(_bars[i], _peaks[i] - (IsPlaying ? 0.85f : 0.4f));
             }
             this.Invalidate();
         }
@@ -2436,7 +2715,6 @@ namespace Dexplay
             int h = this.Height;
             if (w <= 4 || h <= 4) return;
 
-            // Subtle frosted crystal grid lines
             using (System.Drawing.Pen gridPen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(14, 255, 255, 255), 1f))
             {
                 g.DrawLine(gridPen, 0, h * 0.33f, w, h * 0.33f);
@@ -2457,6 +2735,9 @@ namespace Dexplay
                 case VisualizerMode.DotMatrix:
                     DrawDotMatrix(g, w, h);
                     break;
+                case VisualizerMode.AuroraRibbon:
+                    DrawAuroraRibbon(g, w, h);
+                    break;
             }
 
             string modeName;
@@ -2465,23 +2746,24 @@ namespace Dexplay
                 case VisualizerMode.SpectrumBars: modeName = "SPECTRUM"; break;
                 case VisualizerMode.StereoMirror: modeName = "MIRROR"; break;
                 case VisualizerMode.Oscilloscope: modeName = "OSCILLO"; break;
-                default: modeName = "DOT MATRIX"; break;
+                case VisualizerMode.DotMatrix: modeName = "DOT MATRIX"; break;
+                default: modeName = "AURORA"; break;
             }
 
-            using (Font f = new Font("Segoe UI", 6.8f, FontStyle.Bold))
+            using (Font f = new Font("Segoe UI", 6.5f, FontStyle.Bold))
             {
-                int badgeW = 70;
-                int badgeH = 16;
-                RectangleF bRect = new RectangleF(w - badgeW - 2f, 2f, badgeW, badgeH);
+                int badgeW = 84;
+                int badgeH = 18;
+                RectangleF bRect = new RectangleF(w - badgeW - 2f, 1f, badgeW, badgeH);
                 using (GraphicsPath bp = GlassGfx.CreateRoundRect(bRect, 8f))
-                using (SolidBrush bgB = new SolidBrush(_isHovered ? System.Drawing.Color.FromArgb(200, 18, 28, 44) : System.Drawing.Color.FromArgb(110, 12, 18, 30)))
-                using (System.Drawing.Pen pB = new System.Drawing.Pen(_isHovered ? AccentColor : System.Drawing.Color.FromArgb(75, 255, 255, 255), 1f))
+                using (SolidBrush bgB = new SolidBrush(_isHovered ? System.Drawing.Color.FromArgb(220, 14, 22, 38) : System.Drawing.Color.FromArgb(125, 10, 16, 28)))
+                using (System.Drawing.Pen pB = new System.Drawing.Pen(_isHovered ? AccentColor : System.Drawing.Color.FromArgb(72, 255, 255, 255), 1f))
                 {
                     g.FillPath(bgB, bp);
                     g.DrawPath(pB, bp);
                 }
                 TextRenderer.DrawText(g, modeName, f, Rectangle.Round(bRect),
-                    _isHovered ? AccentColor : System.Drawing.Color.FromArgb(185, 210, 235),
+                    _isHovered ? AccentColor : System.Drawing.Color.FromArgb(195, 215, 238),
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
         }
@@ -2490,22 +2772,23 @@ namespace Dexplay
         {
             if (w <= 0 || h <= 0) return;
             float spacing = (float)w / _bars.Length;
-            float barW = Math.Max(3f, spacing - 3.5f);
+            float barW = Math.Max(3f, spacing - 3.2f);
 
-            using (LinearGradientBrush brush = new LinearGradientBrush(new Rectangle(0, 0, w, h), SecondaryColor, AccentColor, 90f))
-            using (SolidBrush capBrush = new SolidBrush(System.Drawing.Color.FromArgb(215, 255, 255, 255)))
+            using (LinearGradientBrush brush = new LinearGradientBrush(new Rectangle(0, 0, w, h), SecondaryColor, AccentColor, 0f))
+            using (SolidBrush capBrush = new SolidBrush(System.Drawing.Color.FromArgb(235, 255, 255, 255)))
             {
                 for (int i = 0; i < _bars.Length; i++)
                 {
-                    float bh = Math.Min(h - 3f, Math.Max(4f, _bars[i]));
+                    float bh = Math.Min(h - 4f, Math.Max(3f, _bars[i]));
                     float bx = i * spacing + (spacing - barW) / 2f;
                     float by = h - bh;
                     RectangleF barRect = new RectangleF(bx, by, barW, bh);
-                    using (GraphicsPath bp = GlassGfx.CreateRoundRect(barRect, Math.Min(2.5f, barW / 2f)))
+                    using (GraphicsPath bp = GlassGfx.CreateRoundRect(barRect, Math.Min(2.4f, barW / 2f)))
                     {
                         g.FillPath(brush, bp);
                     }
-                    g.FillEllipse(capBrush, bx, Math.Max(0f, by - 3f), barW, 2.2f);
+                    float py = Math.Max(1f, h - Math.Min(h - 3f, _peaks[i]) - 3.2f);
+                    g.FillEllipse(capBrush, bx, py, barW, 2.2f);
                 }
             }
         }
@@ -2515,15 +2798,15 @@ namespace Dexplay
             if (w <= 0 || h <= 0) return;
             float cy = h / 2f;
             float spacing = (float)w / _bars.Length;
-            float barW = Math.Max(3f, spacing - 3.5f);
+            float barW = Math.Max(3f, spacing - 3.2f);
 
-            using (LinearGradientBrush brushUp = new LinearGradientBrush(new RectangleF(0, 0, w, cy), SecondaryColor, AccentColor, 90f))
-            using (LinearGradientBrush brushDown = new LinearGradientBrush(new RectangleF(0, cy, w, cy), AccentColor, System.Drawing.Color.FromArgb(120, SecondaryColor), 90f))
-            using (System.Drawing.Pen divPen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(85, 255, 255, 255), 1f))
+            using (LinearGradientBrush brushUp = new LinearGradientBrush(new RectangleF(0, 0, w, cy), AccentColor, SecondaryColor, 0f))
+            using (LinearGradientBrush brushDown = new LinearGradientBrush(new RectangleF(0, cy, w, cy), System.Drawing.Color.FromArgb(145, AccentColor), System.Drawing.Color.FromArgb(145, SecondaryColor), 0f))
+            using (System.Drawing.Pen divPen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(75, 255, 255, 255), 1f))
             {
                 for (int i = 0; i < _bars.Length; i++)
                 {
-                    float halfH = Math.Min(cy - 2f, Math.Max(2.5f, _bars[i] * 0.48f));
+                    float halfH = Math.Min(cy - 2f, Math.Max(2.5f, _bars[i] * 0.46f));
                     float bx = i * spacing + (spacing - barW) / 2f;
                     using (GraphicsPath bpUp = GlassGfx.CreateRoundRect(new RectangleF(bx, cy - halfH, barW, halfH), Math.Min(2.2f, barW / 2f)))
                     using (GraphicsPath bpDn = GlassGfx.CreateRoundRect(new RectangleF(bx, cy, barW, halfH), Math.Min(2.2f, barW / 2f)))
@@ -2538,7 +2821,7 @@ namespace Dexplay
 
         private void DrawOscilloscope(Graphics g, int w, int h)
         {
-            int ptsCount = 56;
+            int ptsCount = 60;
             PointF[] points = new PointF[ptsCount];
             float cy = h / 2f;
             float maxAmp = (h / 2f) - 5f;
@@ -2546,15 +2829,16 @@ namespace Dexplay
             for (int i = 0; i < ptsCount; i++)
             {
                 float x = (float)i / (ptsCount - 1) * w;
-                double wave = Math.Sin(_phase * 2.5 + i * 0.38) * 0.65 + Math.Sin(_phase * 4.1 + i * 0.72) * 0.35;
+                double wave = Math.Sin(_phase * 2.5 + i * 0.36) * 0.65 + Math.Sin(_phase * 4.1 + i * 0.72) * 0.35;
                 if (!IsPlaying) wave *= 0.22;
                 float y = cy + (float)(wave * maxAmp);
                 points[i] = new PointF(x, y);
             }
 
-            using (System.Drawing.Pen glowPen1 = new System.Drawing.Pen(System.Drawing.Color.FromArgb(42, AccentColor), 6f))
-            using (System.Drawing.Pen glowPen2 = new System.Drawing.Pen(System.Drawing.Color.FromArgb(135, AccentColor), 2.6f))
-            using (System.Drawing.Pen corePen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(235, 255, 255, 255), 1.3f))
+            using (LinearGradientBrush grad = new LinearGradientBrush(new Rectangle(0, 0, w, h), AccentColor, SecondaryColor, 0f))
+            using (System.Drawing.Pen glowPen1 = new System.Drawing.Pen(System.Drawing.Color.FromArgb(46, AccentColor), 6f))
+            using (System.Drawing.Pen glowPen2 = new System.Drawing.Pen(grad, 2.5f))
+            using (System.Drawing.Pen corePen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(240, 255, 255, 255), 1.2f))
             {
                 glowPen1.LineJoin = LineJoin.Round;
                 glowPen2.LineJoin = LineJoin.Round;
@@ -2565,9 +2849,61 @@ namespace Dexplay
             }
         }
 
+        private void DrawAuroraRibbon(Graphics g, int w, int h)
+        {
+            int ptsCount = 52;
+            float cy = h / 2f;
+            float amp = (h / 2f) - 5f;
+            double scale = IsPlaying ? 1.0 : 0.28;
+
+            PointF[] waveA = new PointF[ptsCount];
+            PointF[] waveB = new PointF[ptsCount];
+            for (int i = 0; i < ptsCount; i++)
+            {
+                float t = (float)i / (ptsCount - 1);
+                float x = t * w;
+                float env = (float)Math.Sin(t * Math.PI);
+                waveA[i] = new PointF(x, cy + (float)((Math.Sin(_phase * 2.2 + t * 8.5) * 0.72 + Math.Cos(_phase * 3.1 + t * 14.0) * 0.28) * amp * env * scale));
+                waveB[i] = new PointF(x, cy - (float)((Math.Sin(_phase * 1.9 + t * 7.2 + 1.2) * 0.68 + Math.Sin(_phase * 3.7 - t * 11.0) * 0.32) * amp * env * scale));
+            }
+
+            // Filled translucent cyan ribbon
+            using (GraphicsPath pa = new GraphicsPath())
+            {
+                pa.AddCurve(waveA, 0.4f);
+                pa.AddLine(w, cy, 0, cy);
+                pa.CloseFigure();
+                using (LinearGradientBrush fa = new LinearGradientBrush(new Rectangle(0, 0, w, h),
+                    System.Drawing.Color.FromArgb(85, AccentColor), System.Drawing.Color.FromArgb(8, AccentColor), 90f))
+                {
+                    g.FillPath(fa, pa);
+                }
+            }
+
+            // Filled translucent amber ribbon
+            using (GraphicsPath pb = new GraphicsPath())
+            {
+                pb.AddCurve(waveB, 0.4f);
+                pb.AddLine(w, cy, 0, cy);
+                pb.CloseFigure();
+                using (LinearGradientBrush fb = new LinearGradientBrush(new Rectangle(0, 0, w, h),
+                    System.Drawing.Color.FromArgb(8, SecondaryColor), System.Drawing.Color.FromArgb(82, SecondaryColor), 90f))
+                {
+                    g.FillPath(fb, pb);
+                }
+            }
+
+            using (System.Drawing.Pen penA = new System.Drawing.Pen(AccentColor, 2f))
+            using (System.Drawing.Pen penB = new System.Drawing.Pen(SecondaryColor, 2f))
+            {
+                g.DrawCurve(penA, waveA, 0.4f);
+                g.DrawCurve(penB, waveB, 0.4f);
+            }
+        }
+
         private void DrawDotMatrix(Graphics g, int w, int h)
         {
-            int cols = 28;
+            int cols = 30;
             int rows = 7;
             float colSpacing = (float)w / cols;
             float rowSpacing = (float)h / rows;
@@ -2576,7 +2912,7 @@ namespace Dexplay
             for (int c = 0; c < cols; c++)
             {
                 int barIdx = (c * _bars.Length) / cols;
-                float norm = Math.Min(1f, _bars[barIdx] / 42f);
+                float norm = Math.Min(1f, _bars[barIdx] / Math.Max(20f, h - 6f));
                 int activeRows = (int)Math.Round(norm * rows);
 
                 for (int r = 0; r < rows; r++)
@@ -2588,8 +2924,9 @@ namespace Dexplay
                     bool isLit = (invR < activeRows);
                     if (isLit)
                     {
-                        System.Drawing.Color dotCol = (invR >= rows - 2) ? SecondaryColor : AccentColor;
-                        using (SolidBrush halo = new SolidBrush(System.Drawing.Color.FromArgb(55, dotCol)))
+                        float gradT = (float)invR / Math.Max(1, rows - 1);
+                        System.Drawing.Color dotCol = GlassGfx.Blend(AccentColor, SecondaryColor, gradT);
+                        using (SolidBrush halo = new SolidBrush(System.Drawing.Color.FromArgb(52, dotCol)))
                         using (SolidBrush litBrush = new SolidBrush(dotCol))
                         {
                             g.FillEllipse(halo, dx - dotRadius * 1.4f, dy - dotRadius * 1.4f, dotRadius * 2.8f, dotRadius * 2.8f);
@@ -2609,18 +2946,19 @@ namespace Dexplay
     }
 
     // ========================================================================
-    // 6b. Crystal Vinyl Spinning Disc
+    // 6b. Branded Vinyl Spinning Disc (New Dexplay Logo Label + Tonearm)
     // ========================================================================
     public class VinylDiscControl : Panel
     {
         private float _angle = 0f;
         private float _angularVelocity = 0f;
-        public System.Drawing.Color AccentColor = System.Drawing.Color.FromArgb(103, 232, 249);
-        public System.Drawing.Color SecondaryColor = System.Drawing.Color.FromArgb(224, 242, 254);
+        private float _armAngle = -24f; // Parked angle
+        public System.Drawing.Color AccentColor = System.Drawing.Color.FromArgb(0, 212, 255);
+        public System.Drawing.Color SecondaryColor = System.Drawing.Color.FromArgb(255, 122, 24);
 
         public event EventHandler DiscClicked;
 
-        public VinylDiscControl(int size = 66)
+        public VinylDiscControl(int size = 82)
         {
             this.Size = new Size(size, size);
             this.DoubleBuffered = true;
@@ -2637,9 +2975,11 @@ namespace Dexplay
 
         public void UpdateFrame(bool isPlaying, double speedRatio)
         {
-            float targetVel = isPlaying ? (float)(4.2f * speedRatio) : 0f;
+            float targetVel = isPlaying ? (float)(4.0f * speedRatio) : 0f;
             _angularVelocity = _angularVelocity * 0.88f + targetVel * 0.12f;
             _angle = (_angle + _angularVelocity) % 360f;
+            float targetArm = isPlaying ? 16f : -22f;
+            _armAngle = _armAngle * 0.84f + targetArm * 0.16f;
             this.Invalidate();
         }
 
@@ -2648,36 +2988,35 @@ namespace Dexplay
             base.OnPaint(e);
             Graphics g = e.Graphics;
             GlassGfx.ApplyCrisp(g);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
 
             int sz = Math.Min(this.Width, this.Height);
-            float cx = sz / 2f;
+            float cx = sz / 2f - 2f;
             float cy = sz / 2f;
-            float r = sz / 2f - 2.5f;
+            float r = sz / 2f - 4.5f;
 
-            // Outer translucent crystal glow ring
-            using (System.Drawing.Pen outerHalo = new System.Drawing.Pen(System.Drawing.Color.FromArgb(55, AccentColor), 2f))
+            // Outer dual-tone cyan->amber halo ring
+            RectangleF haloRect = new RectangleF(cx - r - 1.5f, cy - r - 1.5f, (r + 1.5f) * 2f, (r + 1.5f) * 2f);
+            using (LinearGradientBrush haloGrad = new LinearGradientBrush(haloRect,
+                System.Drawing.Color.FromArgb(140, AccentColor),
+                System.Drawing.Color.FromArgb(115, SecondaryColor), 45f))
+            using (System.Drawing.Pen outerHalo = new System.Drawing.Pen(haloGrad, 2f))
             {
-                g.DrawEllipse(outerHalo, cx - r - 1f, cy - r - 1f, (r + 1f) * 2f, (r + 1f) * 2f);
+                g.DrawEllipse(outerHalo, haloRect);
             }
 
-            // 1. Deep Sapphire Vinyl Body
+            // 1. Deep Obsidian Vinyl Body
             RectangleF discRect = new RectangleF(cx - r, cy - r, r * 2f, r * 2f);
             using (LinearGradientBrush vinylBg = new LinearGradientBrush(discRect,
-                System.Drawing.Color.FromArgb(26, 34, 52),
-                System.Drawing.Color.FromArgb(10, 14, 22), 135f))
+                System.Drawing.Color.FromArgb(24, 34, 54),
+                System.Drawing.Color.FromArgb(8, 12, 20), 135f))
             {
                 g.FillEllipse(vinylBg, discRect);
             }
 
-            // Crisp Glass Outer Rim
-            using (System.Drawing.Pen rimPen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(110, 255, 255, 255), 1.1f))
-            {
-                g.DrawEllipse(rimPen, discRect);
-            }
-
-            // 2. Fine Concentric Micro Grooves
-            float[] grooves = new float[] { 0.89f, 0.80f, 0.71f, 0.62f, 0.53f };
-            using (System.Drawing.Pen groovePen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(28, 255, 255, 255), 0.9f))
+            // 2. Concentric Micro Grooves
+            float[] grooves = new float[] { 0.90f, 0.82f, 0.74f, 0.66f, 0.58f };
+            using (System.Drawing.Pen groovePen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(28, 255, 255, 255), 0.85f))
             {
                 foreach (float gf in grooves)
                 {
@@ -2686,50 +3025,274 @@ namespace Dexplay
                 }
             }
 
-            // 3. Rotating Specular Glass Sheen
+            // 3. Rotating Specular Sheen & Branded Center Label
             GraphicsState state = g.Save();
             g.TranslateTransform(cx, cy);
             g.RotateTransform(_angle);
 
             using (GraphicsPath sheenPath = new GraphicsPath())
             {
-                sheenPath.AddPie(-r, -r, r * 2f, r * 2f, -22, 44);
-                sheenPath.AddPie(-r, -r, r * 2f, r * 2f, 158, 44);
+                sheenPath.AddPie(-r, -r, r * 2f, r * 2f, -20, 40);
+                sheenPath.AddPie(-r, -r, r * 2f, r * 2f, 160, 40);
                 using (SolidBrush sheenBrush = new SolidBrush(System.Drawing.Color.FromArgb(30, 255, 255, 255)))
                 {
                     g.FillPath(sheenBrush, sheenPath);
                 }
             }
 
-            // 4. Crystal Accent Center Label
-            float labelR = r * 0.38f;
+            float labelR = r * 0.48f;
             RectangleF labelRect = new RectangleF(-labelR, -labelR, labelR * 2f, labelR * 2f);
-            using (LinearGradientBrush labelBrush = new LinearGradientBrush(labelRect,
-                GlassGfx.Blend(AccentColor, SecondaryColor, 0.35f), AccentColor, 90f))
+            using (GraphicsPath lp = new GraphicsPath())
             {
-                g.FillEllipse(labelBrush, labelRect);
+                lp.AddEllipse(labelRect);
+                g.SetClip(lp, CombineMode.Intersect);
+                Image logo = BrandAssets.GetLogoImage();
+                if (logo != null)
+                {
+                    g.DrawImage(logo, labelRect);
+                }
+                else
+                {
+                    using (LinearGradientBrush lb = new LinearGradientBrush(labelRect, AccentColor, SecondaryColor, 45f))
+                    {
+                        g.FillEllipse(lb, labelRect);
+                    }
+                }
+                g.ResetClip();
+                using (System.Drawing.Pen labelRing = new System.Drawing.Pen(System.Drawing.Color.FromArgb(190, 255, 255, 255), 1.1f))
+                {
+                    g.DrawEllipse(labelRing, labelRect);
+                }
             }
-
-            using (System.Drawing.Pen labelRing = new System.Drawing.Pen(System.Drawing.Color.FromArgb(185, 255, 255, 255), 1.1f))
-            {
-                g.DrawEllipse(labelRing, -labelR * 0.72f, -labelR * 0.72f, labelR * 1.44f, labelR * 1.44f);
-            }
-
-            // Stylus Marker Dot
-            using (SolidBrush markerBrush = new SolidBrush(System.Drawing.Color.White))
-            {
-                g.FillEllipse(markerBrush, labelR * 0.45f, -2f, 4f, 4f);
-            }
-
-            // Center Spindle Hole
-            using (SolidBrush spindleBrush = new SolidBrush(System.Drawing.Color.FromArgb(12, 16, 26)))
-            using (System.Drawing.Pen spindleRim = new System.Drawing.Pen(System.Drawing.Color.FromArgb(140, 255, 255, 255), 0.9f))
-            {
-                g.FillEllipse(spindleBrush, -3.2f, -3.2f, 6.4f, 6.4f);
-                g.DrawEllipse(spindleRim, -3.2f, -3.2f, 6.4f, 6.4f);
-            }
-
             g.Restore(state);
+
+            // 4. Sleek Animated Tonearm (top-right pivot)
+            float pivX = this.Width - 7f;
+            float pivY = 9f;
+            GraphicsState armState = g.Save();
+            g.TranslateTransform(pivX, pivY);
+            g.RotateTransform(_armAngle);
+            using (System.Drawing.Pen armPen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(225, 232, 240, 250), 2.1f))
+            {
+                armPen.StartCap = LineCap.Round;
+                armPen.EndCap = LineCap.Round;
+                g.DrawLine(armPen, 0, 0, 0, r * 0.92f);
+                g.DrawLine(armPen, 0, r * 0.92f, -5.5f, r * 1.06f);
+            }
+            using (SolidBrush tipB = new SolidBrush(AccentColor))
+            {
+                g.FillEllipse(tipB, -7.8f, r * 1.02f, 4.6f, 4.6f);
+            }
+            g.Restore(armState);
+
+            using (SolidBrush pivBase = new SolidBrush(System.Drawing.Color.FromArgb(30, 42, 64)))
+            using (System.Drawing.Pen pivRim = new System.Drawing.Pen(System.Drawing.Color.FromArgb(190, AccentColor), 1.1f))
+            {
+                g.FillEllipse(pivBase, pivX - 4.5f, pivY - 4.5f, 9f, 9f);
+                g.DrawEllipse(pivRim, pivX - 4.5f, pivY - 4.5f, 9f, 9f);
+            }
+        }
+    }
+
+    // ========================================================================
+    // 6b2. Live EQ Frequency Response Spline View
+    // ========================================================================
+    public class EqCurveView : Control
+    {
+        public int[] Bands = new int[5] { 0, 0, 0, 0, 0 };
+        public bool IsActive = true;
+        public bool BassBoost = false;
+        public System.Drawing.Color AccentColor = System.Drawing.Color.FromArgb(0, 212, 255);
+        public System.Drawing.Color SecondaryColor = System.Drawing.Color.FromArgb(255, 122, 24);
+
+        public EqCurveView()
+        {
+            this.DoubleBuffered = true;
+            this.SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            this.BackColor = System.Drawing.Color.Transparent;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            GlassGfx.ApplyCrisp(g);
+            int w = this.Width;
+            int h = this.Height;
+            if (w <= 10 || h <= 10) return;
+
+            RectangleF box = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
+            using (GraphicsPath bp = GlassGfx.CreateRoundRect(box, 8f))
+            using (SolidBrush bg = new SolidBrush(System.Drawing.Color.FromArgb(75, 6, 11, 20)))
+            using (System.Drawing.Pen rim = new System.Drawing.Pen(System.Drawing.Color.FromArgb(30, 255, 255, 255), 1f))
+            {
+                g.FillPath(bg, bp);
+                g.DrawPath(rim, bp);
+            }
+
+            float cy = h / 2f;
+            using (System.Drawing.Pen dash = new System.Drawing.Pen(System.Drawing.Color.FromArgb(40, 255, 255, 255), 1f))
+            {
+                dash.DashStyle = System.Drawing.Drawing2D.DashStyle.Dot;
+                g.DrawLine(dash, 8, cy, w - 8, cy);
+            }
+
+            float padX = 16f;
+            float usableW = w - padX * 2f;
+            float maxAmp = (h / 2f) - 7f;
+            PointF[] pts = new PointF[7];
+            for (int i = 0; i < 5; i++)
+            {
+                int db = IsActive ? Bands[i] : 0;
+                if (IsActive && BassBoost && i == 0) db = Math.Min(12, db + 4);
+                if (IsActive && BassBoost && i == 1) db = Math.Min(12, db + 2);
+                float px = padX + (usableW * (i + 0.5f) / 5f);
+                float py = cy - (db / 12f) * maxAmp;
+                pts[i + 1] = new PointF(px, py);
+            }
+            pts[0] = new PointF(4f, pts[1].Y * 0.45f + cy * 0.55f);
+            pts[6] = new PointF(w - 4f, pts[5].Y * 0.45f + cy * 0.55f);
+
+            using (GraphicsPath fillP = new GraphicsPath())
+            {
+                fillP.AddCurve(pts, 0.45f);
+                fillP.AddLine(w - 4f, h - 2f, 4f, h - 2f);
+                fillP.CloseFigure();
+                using (LinearGradientBrush fg = new LinearGradientBrush(new Rectangle(0, 0, w, h),
+                    System.Drawing.Color.FromArgb(IsActive ? 68 : 22, AccentColor),
+                    System.Drawing.Color.FromArgb(4, SecondaryColor), 90f))
+                {
+                    g.FillPath(fg, fillP);
+                }
+            }
+
+            System.Drawing.Color lineStart = IsActive ? AccentColor : System.Drawing.Color.FromArgb(120, 140, 165);
+            System.Drawing.Color lineEnd = IsActive ? SecondaryColor : System.Drawing.Color.FromArgb(120, 140, 165);
+            using (LinearGradientBrush lg = new LinearGradientBrush(new Rectangle(0, 0, w, h), lineStart, lineEnd, 0f))
+            using (System.Drawing.Pen lp = new System.Drawing.Pen(lg, 2.2f))
+            {
+                g.DrawCurve(lp, pts, 0.45f);
+            }
+
+            for (int i = 1; i <= 5; i++)
+            {
+                using (SolidBrush halo = new SolidBrush(System.Drawing.Color.FromArgb(IsActive ? 75 : 25, i <= 3 ? lineStart : lineEnd)))
+                using (SolidBrush dot = new SolidBrush(System.Drawing.Color.White))
+                {
+                    g.FillEllipse(halo, pts[i].X - 5f, pts[i].Y - 5f, 10f, 10f);
+                    g.FillEllipse(dot, pts[i].X - 2.6f, pts[i].Y - 2.6f, 5.2f, 5.2f);
+                }
+            }
+        }
+    }
+
+    // ========================================================================
+    // 6b3. Visual Theme Gallery Swatch Bar
+    // ========================================================================
+    public class ThemeSwatchBar : Control
+    {
+        public List<WidgetSkin> Skins { get; set; }
+        private int _selectedIndex = 0;
+        private int _hoverIndex = -1;
+        public event Action<int> SkinSelected;
+
+        public int SelectedIndex
+        {
+            get { return _selectedIndex; }
+            set { if (_selectedIndex != value) { _selectedIndex = value; Invalidate(); } }
+        }
+
+        public ThemeSwatchBar()
+        {
+            this.DoubleBuffered = true;
+            this.SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            this.BackColor = System.Drawing.Color.Transparent;
+            this.Cursor = Cursors.Hand;
+        }
+
+        private int HitTest(int x)
+        {
+            if (Skins == null || Skins.Count == 0) return -1;
+            float gap = 6f;
+            float cardW = (this.Width - gap * (Skins.Count - 1)) / Skins.Count;
+            if (cardW <= 4) return -1;
+            int idx = (int)(x / (cardW + gap));
+            if (idx < 0 || idx >= Skins.Count) return -1;
+            return idx;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            int idx = HitTest(e.X);
+            if (idx != _hoverIndex) { _hoverIndex = idx; Invalidate(); }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_hoverIndex != -1) { _hoverIndex = -1; Invalidate(); }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left)
+            {
+                int idx = HitTest(e.X);
+                if (idx >= 0 && Skins != null && idx < Skins.Count)
+                {
+                    _selectedIndex = idx;
+                    Invalidate();
+                    if (SkinSelected != null) SkinSelected(idx);
+                }
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Skins == null || Skins.Count == 0) return;
+            Graphics g = e.Graphics;
+            GlassGfx.ApplyCrisp(g);
+            float gap = 6f;
+            float cardW = (this.Width - gap * (Skins.Count - 1)) / Skins.Count;
+            float cardH = this.Height - 2f;
+
+            using (Font f = new Font("Segoe UI", 6.5f, FontStyle.Bold))
+            {
+                for (int i = 0; i < Skins.Count; i++)
+                {
+                    WidgetSkin sk = Skins[i];
+                    float x = i * (cardW + gap);
+                    RectangleF cr = new RectangleF(x, 1f, cardW, cardH);
+                    bool sel = (i == _selectedIndex);
+                    bool hov = (i == _hoverIndex);
+
+                    using (GraphicsPath cp = GlassGfx.CreateRoundRect(cr, 8f))
+                    using (LinearGradientBrush bg = new LinearGradientBrush(cr,
+                        GlassGfx.Blend(sk.Surface, sk.Accent, sel ? 0.25f : 0.08f),
+                        sk.Background, 135f))
+                    using (System.Drawing.Pen rim = new System.Drawing.Pen(
+                        sel ? sk.Accent : (hov ? System.Drawing.Color.FromArgb(145, 255, 255, 255) : System.Drawing.Color.FromArgb(40, 255, 255, 255)),
+                        sel ? 1.6f : 1f))
+                    {
+                        g.FillPath(bg, cp);
+                        g.DrawPath(rim, cp);
+                    }
+
+                    // Dual gradient dot
+                    RectangleF dotR = new RectangleF(x + (cardW - 16f) / 2f, 5f, 16f, 10f);
+                    using (GraphicsPath dp = GlassGfx.CreateRoundRect(dotR, 5f))
+                    using (LinearGradientBrush db = new LinearGradientBrush(dotR, sk.Accent, sk.SecondaryAccent, 0f))
+                    {
+                        g.FillPath(db, dp);
+                    }
+
+                    string shortName = sk.ShortName;
+                    TextRenderer.DrawText(g, shortName, f, new Rectangle((int)x + 2, 16, (int)cardW - 4, (int)cardH - 16),
+                        sel ? System.Drawing.Color.White : sk.TextMuted,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                }
+            }
         }
     }
 
@@ -2741,15 +3304,23 @@ namespace Dexplay
         public int MasterVolume = 75;
         public int SkinIndex = 0;
         public int VisualizerMode = 0;
-        public int GlassClarity = 1; // 0 = Crystal (86%), 1 = Frosted (93%), 2 = Solid (100%)
+        public int GlassClarity = 1; // 0 = 84%, 1 = 92%, 2 = 97%, 3 = 100%
         public bool AutoNext = true;
         public bool EqActive = true;
         public int EqPresetIndex = 0;
         public bool BassBoostActive = false;
         public int[] EqBands = new int[] { 0, 0, 0, 0, 0 };
+        public double TempoSpeed = 1.0;
         public bool IsLooping = false;
-        public bool IsIsland = false;
-        public bool IsPinned = false;
+        public int RepeatMode = 0; // 0 = Off, 1 = All, 2 = One
+        public bool IsShuffling = false;
+        public int LyricOffsetMs = 0;
+        public int LyricFontDelta = 0;
+        public bool AutoScrollLyrics = true;
+        public bool IsIsland = true;
+        public bool IsPinned = true;
+        public int WindowX = -1;
+        public int WindowY = -1;
 
         // Last played track state & queue persistence
         public string LastTitle = "";
@@ -2761,6 +3332,7 @@ namespace Dexplay
         public string LastSource = "";
         public bool HasSavedQueue = false;
         public List<TrackItem> Queue = new List<TrackItem>();
+        public List<string> FavoriteIds = new List<string>();
 
         public static string GetConfigPath()
         {
@@ -2793,8 +3365,47 @@ namespace Dexplay
                 cfg.EqPresetIndex = ExtractInt(json, "EqPresetIndex", 0);
                 cfg.BassBoostActive = ExtractBool(json, "BassBoostActive", false);
                 cfg.IsLooping = ExtractBool(json, "IsLooping", false);
-                cfg.IsIsland = ExtractBool(json, "IsIsland", false);
-                cfg.IsPinned = ExtractBool(json, "IsPinned", false);
+                cfg.RepeatMode = ExtractInt(json, "RepeatMode", cfg.IsLooping ? 2 : 0);
+                cfg.IsShuffling = ExtractBool(json, "IsShuffling", false);
+                cfg.TempoSpeed = ExtractInt(json, "TempoPercent", 100) / 100.0;
+                if (cfg.TempoSpeed < 0.5 || cfg.TempoSpeed > 1.5) cfg.TempoSpeed = 1.0;
+                cfg.LyricOffsetMs = ExtractInt(json, "LyricOffsetMs", 0);
+                cfg.LyricFontDelta = Math.Max(-2, Math.Min(4, ExtractInt(json, "LyricFontDelta", 0)));
+                cfg.AutoScrollLyrics = ExtractBool(json, "AutoScrollLyrics", true);
+                cfg.IsIsland = ExtractBool(json, "IsIsland", true);
+                cfg.IsPinned = ExtractBool(json, "IsPinned", true);
+                cfg.WindowX = ExtractInt(json, "WindowX", -1);
+                cfg.WindowY = ExtractInt(json, "WindowY", -1);
+
+                // Parse saved 5-band EqBands array (fixed missing persistence!)
+                Match eqMatch = Regex.Match(json, "\"EqBands\"\\s*:\\s*\\[([^\\]]+)\\]");
+                if (eqMatch.Success)
+                {
+                    string[] parts = eqMatch.Groups[1].Value.Split(',');
+                    if (parts.Length == 5)
+                    {
+                        int[] parsed = new int[5];
+                        bool ok = true;
+                        for (int i = 0; i < 5; i++)
+                        {
+                            int v;
+                            if (int.TryParse(parts[i].Trim(), out v)) parsed[i] = Math.Max(-12, Math.Min(12, v));
+                            else { ok = false; break; }
+                        }
+                        if (ok) cfg.EqBands = parsed;
+                    }
+                }
+
+                // Parse FavoriteIds array
+                Match favMatch = Regex.Match(json, "\"FavoriteIds\"\\s*:\\s*\\[(.*?)\\]", RegexOptions.Singleline);
+                if (favMatch.Success)
+                {
+                    foreach (Match sm in Regex.Matches(favMatch.Groups[1].Value, "\"((?:[^\"\\\\]|\\\\.)*)\""))
+                    {
+                        string fid = DecodeJsonString(sm.Groups[1].Value);
+                        if (!string.IsNullOrEmpty(fid) && !cfg.FavoriteIds.Contains(fid)) cfg.FavoriteIds.Add(fid);
+                    }
+                }
 
                 cfg.LastTitle = ExtractString(json, "LastTitle", "");
                 cfg.LastArtist = ExtractString(json, "LastArtist", "");
@@ -2809,17 +3420,23 @@ namespace Dexplay
                 {
                     cfg.HasSavedQueue = true;
                     string qBody = qMatch.Groups[1].Value;
+                    HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (Match itemM in Regex.Matches(qBody, "\\{(.*?)\\}", RegexOptions.Singleline))
                     {
                         string obj = itemM.Groups[1].Value;
                         string t = ExtractString(obj, "Title", "");
                         if (string.IsNullOrEmpty(t)) continue;
+                        string vid = ExtractString(obj, "VideoId", "");
+                        string art = ExtractString(obj, "Artist", "Unknown Artist");
+                        string url = ExtractString(obj, "Url", "");
+                        string dedupKey = !string.IsNullOrEmpty(vid) ? ("vid:" + vid) : (!string.IsNullOrEmpty(url) ? ("url:" + url) : ("ta:" + art + "|" + t));
+                        if (!seen.Add(dedupKey)) continue; // Deduplicate corrupted queues automatically!
                         cfg.Queue.Add(new TrackItem
                         {
                             Title = t,
-                            Artist = ExtractString(obj, "Artist", "Unknown Artist"),
-                            VideoId = ExtractString(obj, "VideoId", ""),
-                            Url = ExtractString(obj, "Url", ""),
+                            Artist = art,
+                            VideoId = vid,
+                            Url = url,
                             DurationMs = ExtractInt(obj, "DurationMs", 180000),
                             Genre = ExtractString(obj, "Genre", "YT MUSIC • Official Audio"),
                             Source = ExtractString(obj, "Source", "YT_MUSIC")
@@ -2846,9 +3463,19 @@ namespace Dexplay
                 sb.AppendLine(string.Format("  \"EqActive\": {0},", EqActive ? "true" : "false"));
                 sb.AppendLine(string.Format("  \"EqPresetIndex\": {0},", EqPresetIndex));
                 sb.AppendLine(string.Format("  \"BassBoostActive\": {0},", BassBoostActive ? "true" : "false"));
-                sb.AppendLine(string.Format("  \"IsLooping\": {0},", IsLooping ? "true" : "false"));
+                int[] b = (EqBands != null && EqBands.Length == 5) ? EqBands : new int[] { 0, 0, 0, 0, 0 };
+                sb.AppendLine(string.Format("  \"EqBands\": [{0}, {1}, {2}, {3}, {4}],", b[0], b[1], b[2], b[3], b[4]));
+                sb.AppendLine(string.Format("  \"TempoPercent\": {0},", (int)Math.Round(TempoSpeed * 100.0)));
+                sb.AppendLine(string.Format("  \"IsLooping\": {0},", RepeatMode == 2 ? "true" : "false"));
+                sb.AppendLine(string.Format("  \"RepeatMode\": {0},", RepeatMode));
+                sb.AppendLine(string.Format("  \"IsShuffling\": {0},", IsShuffling ? "true" : "false"));
+                sb.AppendLine(string.Format("  \"LyricOffsetMs\": {0},", LyricOffsetMs));
+                sb.AppendLine(string.Format("  \"LyricFontDelta\": {0},", LyricFontDelta));
+                sb.AppendLine(string.Format("  \"AutoScrollLyrics\": {0},", AutoScrollLyrics ? "true" : "false"));
                 sb.AppendLine(string.Format("  \"IsIsland\": {0},", IsIsland ? "true" : "false"));
                 sb.AppendLine(string.Format("  \"IsPinned\": {0},", IsPinned ? "true" : "false"));
+                sb.AppendLine(string.Format("  \"WindowX\": {0},", WindowX));
+                sb.AppendLine(string.Format("  \"WindowY\": {0},", WindowY));
                 sb.AppendLine(string.Format("  \"LastTitle\": \"{0}\",", EscapeJson(LastTitle)));
                 sb.AppendLine(string.Format("  \"LastArtist\": \"{0}\",", EscapeJson(LastArtist)));
                 sb.AppendLine(string.Format("  \"LastVideoId\": \"{0}\",", EscapeJson(LastVideoId)));
@@ -2856,6 +3483,16 @@ namespace Dexplay
                 sb.AppendLine(string.Format("  \"LastDurationMs\": {0},", LastDurationMs));
                 sb.AppendLine(string.Format("  \"LastGenre\": \"{0}\",", EscapeJson(LastGenre)));
                 sb.AppendLine(string.Format("  \"LastSource\": \"{0}\",", EscapeJson(LastSource)));
+                sb.Append("  \"FavoriteIds\": [");
+                if (FavoriteIds != null)
+                {
+                    for (int i = 0; i < FavoriteIds.Count; i++)
+                    {
+                        if (i > 0) sb.Append(", ");
+                        sb.Append("\"" + EscapeJson(FavoriteIds[i]) + "\"");
+                    }
+                }
+                sb.AppendLine("],");
                 sb.AppendLine("  \"Queue\": [");
                 List<TrackItem> validQueue = new List<TrackItem>();
                 if (Queue != null)
@@ -3000,6 +3637,7 @@ namespace Dexplay
     public class WidgetSkin
     {
         public string Name { get; set; }
+        public string ShortName { get; set; }
         public string Tagline { get; set; }
         public System.Drawing.Color Accent { get; set; }
         public System.Drawing.Color SecondaryAccent { get; set; }
@@ -3013,7 +3651,19 @@ namespace Dexplay
             {
                 new WidgetSkin
                 {
-                    Name = "1. Crystal Clear",
+                    Name = "1. Dexplay Signature",
+                    ShortName = "DEXPLAY",
+                    Tagline = "Electric Cyan × Sunset Amber (Logo Brand)",
+                    Accent = System.Drawing.Color.FromArgb(0, 212, 255),
+                    SecondaryAccent = System.Drawing.Color.FromArgb(255, 122, 24),
+                    Background = System.Drawing.Color.FromArgb(8, 14, 24),
+                    Surface = System.Drawing.Color.FromArgb(16, 26, 44),
+                    TextMuted = System.Drawing.Color.FromArgb(156, 182, 214)
+                },
+                new WidgetSkin
+                {
+                    Name = "2. Crystal Clear",
+                    ShortName = "CRYSTAL",
                     Tagline = "Ice Diamond & Arctic Glass",
                     Accent = System.Drawing.Color.FromArgb(103, 232, 249),
                     SecondaryAccent = System.Drawing.Color.FromArgb(224, 242, 254),
@@ -3023,8 +3673,9 @@ namespace Dexplay
                 },
                 new WidgetSkin
                 {
-                    Name = "2. Cyber Neon",
-                    Tagline = "Electric Cyan & Obsidian Glass",
+                    Name = "3. Cyber Neon",
+                    ShortName = "CYBER",
+                    Tagline = "Electric Cyan & Royal Blue",
                     Accent = System.Drawing.Color.FromArgb(0, 240, 255),
                     SecondaryAccent = System.Drawing.Color.FromArgb(96, 165, 250),
                     Background = System.Drawing.Color.FromArgb(9, 12, 20),
@@ -3033,7 +3684,8 @@ namespace Dexplay
                 },
                 new WidgetSkin
                 {
-                    Name = "3. Sunset Synthwave",
+                    Name = "4. Sunset Synthwave",
+                    ShortName = "SUNSET",
                     Tagline = "Neon Rose & Sunset Amber Glass",
                     Accent = System.Drawing.Color.FromArgb(255, 72, 153),
                     SecondaryAccent = System.Drawing.Color.FromArgb(253, 186, 116),
@@ -3043,7 +3695,8 @@ namespace Dexplay
                 },
                 new WidgetSkin
                 {
-                    Name = "4. Matrix Emerald",
+                    Name = "5. Emerald Jade",
+                    ShortName = "EMERALD",
                     Tagline = "Aurora Mint & Deep Jade Glass",
                     Accent = System.Drawing.Color.FromArgb(52, 211, 153),
                     SecondaryAccent = System.Drawing.Color.FromArgb(167, 243, 208),
@@ -3053,17 +3706,19 @@ namespace Dexplay
                 },
                 new WidgetSkin
                 {
-                    Name = "5. Tokyo Amber",
-                    Tagline = "Warm Champagne Gold & Smoked Glass",
+                    Name = "6. Tokyo Amber",
+                    ShortName = "AMBER",
+                    Tagline = "Champagne Gold & Smoked Glass",
                     Accent = System.Drawing.Color.FromArgb(251, 191, 36),
-                    SecondaryAccent = System.Drawing.Color.FromArgb(254, 240, 138),
-                    Background = System.Drawing.Color.FromArgb(20, 16, 12),
-                    Surface = System.Drawing.Color.FromArgb(34, 27, 20),
+                    SecondaryAccent = System.Drawing.Color.FromArgb(255, 115, 45),
+                    Background = System.Drawing.Color.FromArgb(20, 15, 11),
+                    Surface = System.Drawing.Color.FromArgb(34, 25, 18),
                     TextMuted = System.Drawing.Color.FromArgb(245, 208, 128)
                 },
                 new WidgetSkin
                 {
-                    Name = "6. Nordic Frost",
+                    Name = "7. Nordic Violet",
+                    ShortName = "NORDIC",
                     Tagline = "Glacier Blue & Lavender Quartz",
                     Accent = System.Drawing.Color.FromArgb(56, 189, 248),
                     SecondaryAccent = System.Drawing.Color.FromArgb(196, 181, 253),
@@ -3101,11 +3756,11 @@ namespace Dexplay
     {
         private const string YOUTUBE_API_KEY = "AIzaSyAYJw7G73vf1nfJQzE4364wYDMUGilXdKs";
 
-        // Sizes (Refined proportions for Crystal Clear breathing room)
-        private const int COLLAPSED_W = 480;
-        private const int COLLAPSED_H = 48;
-        private const int EXPANDED_W = 600;
-        private const int EXPANDED_H = 540;
+        // Sizes (Dexplay 3.0 Apex Studio Proportions)
+        private const int COLLAPSED_W = 540;
+        private const int COLLAPSED_H = 58;
+        private const int EXPANDED_W = 680;
+        private const int EXPANDED_H = 610;
 
         // Graphic Equalizer & Audio Enhancements
         private double _tempoSpeed = 1.0;
@@ -3115,7 +3770,22 @@ namespace Dexplay
         private int[] _eqBands = new int[5] { 0, 0, 0, 0, 0 };
         private bool _bassBoostActive = false;
         private bool _isInternalEqUpdate = false;
-        private int _glassClarity = 1; // 0 = Crystal (86%), 1 = Frosted (93%), 2 = Solid (100%)
+        private int _glassClarity = 1; // 0 = 84%, 1 = 92%, 2 = 97%, 3 = 100%
+
+        // Playback Modes, Favorites, Lyrics Sync & Sleep Timer
+        private int _repeatMode = 0; // 0 = Off, 1 = All, 2 = One
+        private bool _isShuffling = false;
+        private Random _rng = new Random();
+        private HashSet<string> _favoriteIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private int _lyricOffsetMs = 0;
+        private int _lyricFontDelta = 0;
+        private bool _autoScrollLyrics = true;
+        private DateTime _sleepTimerEndUtc = DateTime.MinValue;
+        private int _sleepTimerMinutes = 0;
+        private bool _hasSavedPos = false;
+        private int _savedWinX = -1;
+        private int _savedWinY = -1;
+        private float _logoPulsePhase = 0f;
 
         private static readonly List<EqPreset> _eqPresets = new List<EqPreset>
         {
@@ -3133,7 +3803,9 @@ namespace Dexplay
         // UI Controls for Deck & Studio
         private GlassButton _btnQuickSkin;
         private GlassButton _btnQuickClarity;
-        private GlassButton[] _clarityButtons = new GlassButton[3];
+        private GlassButton[] _clarityButtons = new GlassButton[4];
+        private ThemeSwatchBar _themeSwatchBar;
+        private EqCurveView _eqCurveView;
         private DarkSelect _cmbEqPreset;
         private GlassButton _btnEqBypass;
         private GlassButton _btnEqReset;
@@ -3143,6 +3815,9 @@ namespace Dexplay
         private GlassButton _btnBassBoost;
         private GlassButton _btnAutoNext;
         private GlassButton _btnAutoStart;
+        private GlassButton _btnSleepTimer;
+        private GlassButton _btnResetPos;
+        private GlassButton[] _tempoChipButtons = new GlassButton[4];
         private DarkSlider _sliderTempo;
         private Label _lblTempoVal;
         private GlassButton _btnTempoReset;
@@ -3151,23 +3826,46 @@ namespace Dexplay
         private GlassCard _cardEnhance;
         private GlassCard _lyricsHeaderCard;
         private GlassCard _queueHeaderCard;
+        private GlassCard _deckLyricCard;
         private Label _lblSkinTitle;
         private Label _lblEqTitle;
         private Label _lblEnhanceTitle;
         private Label _lblTempoTitle;
         private Label _lblLyricsHeader;
         private Label _lblQueueHeader;
+        private GlassButton _btnLyricAutoScroll;
+        private GlassButton _btnLyricOffsetMinus;
+        private GlassButton _btnLyricOffsetPlus;
+        private GlassButton _btnLyricOffsetReset;
+        private GlassButton _btnLyricFontMinus;
+        private GlassButton _btnLyricFontPlus;
         private GlassButton _btnAddFile;
         private GlassButton _btnClearQueue;
+        private GlassButton _btnQueueShuffle;
         private GlassButton _btnSearchExec;
+        private GlassButton[] _searchMoodChips = new GlassButton[6];
         private int _queueHoverRemoveIdx = -1;
+        private int _queueHoverUpIdx = -1;
+        private int _queueHoverDownIdx = -1;
+        private int _searchHoverAddIdx = -1;
+        private Label _lblDeckLyricPrev;
+        private GlassButton _btnDeckSleepChip;
+        private VectorButton _btnDeckShuffle;
+        private VectorButton _btnDeckRepeat;
+        private VectorButton _btnDeckFav;
+        private VectorButton _btnHeaderPrev;
+        private VectorButton _btnHeaderNext;
+        private BrandLogoControl _brandLogo;
+        private Label _lblHeaderArtist;
+        private Label _lblSleepStatus;
 
         // Cached Fonts (Prevents GDI Handle Leaks inside OwnerDraw ListBoxes)
-        private readonly Font _fontBadge = new Font("Segoe UI", 6.8f, FontStyle.Bold);
-        private readonly Font _fontListTime = new Font("Consolas", 8.5f, FontStyle.Bold);
+        private readonly Font _fontBadge = new Font("Segoe UI", 6.6f, FontStyle.Bold);
+        private readonly Font _fontListTime = new Font("Consolas", 8.2f, FontStyle.Bold);
         private readonly Font _fontListRegular = new Font("Segoe UI", 9.2f);
         private readonly Font _fontListSub = new Font("Segoe UI", 8f);
-        private readonly Font _fontListBold = new Font("Segoe UI", 9.8f, FontStyle.Bold);
+        private Font _fontListBold = new Font("Segoe UI", 10.2f, FontStyle.Bold);
+        private Font _fontLyricRegular = new Font("Segoe UI", 9.2f);
         private readonly Font _fontListItalic = new Font("Segoe UI", 9.2f, FontStyle.Italic);
 
         // State
@@ -3198,12 +3896,12 @@ namespace Dexplay
         private ToolTip _toolTip = new ToolTip();
         private bool _isApplyingSkin = false;
 
-        // Colors
-        private System.Drawing.Color _accent = System.Drawing.Color.FromArgb(103, 232, 249);
-        private System.Drawing.Color _secondaryAccent = System.Drawing.Color.FromArgb(224, 242, 254);
-        private System.Drawing.Color _bg = System.Drawing.Color.FromArgb(11, 16, 28);
-        private System.Drawing.Color _surface = System.Drawing.Color.FromArgb(22, 32, 52);
-        private System.Drawing.Color _textMuted = System.Drawing.Color.FromArgb(168, 198, 228);
+        // Colors (Dexplay 3.0 Signature Brand Palette — Cyan × Sunset Amber)
+        private System.Drawing.Color _accent = System.Drawing.Color.FromArgb(0, 212, 255);
+        private System.Drawing.Color _secondaryAccent = System.Drawing.Color.FromArgb(255, 122, 24);
+        private System.Drawing.Color _bg = System.Drawing.Color.FromArgb(8, 14, 24);
+        private System.Drawing.Color _surface = System.Drawing.Color.FromArgb(16, 26, 44);
+        private System.Drawing.Color _textMuted = System.Drawing.Color.FromArgb(156, 182, 214);
 
         // Tracks & Data
         private TrackItem _currentTrack = CreateEmptyTrack();
@@ -3383,12 +4081,13 @@ namespace Dexplay
             {
                 SafeUi(() =>
                 {
-                    if (_isLooping)
+                    if (_repeatMode == 2 || _isLooping)
                     {
                         _player.Seek(0);
                         _player.Play();
+                        UpdatePlayButtonUI(true);
                     }
-                    else if (_autoNext)
+                    else if (_autoNext || _repeatMode == 1)
                     {
                         NextTrack();
                     }
@@ -3527,7 +4226,7 @@ namespace Dexplay
             bool enabled = IsAutoStartEnabled();
             if (_btnAutoStart != null)
             {
-                _btnAutoStart.Text = enabled ? "AUTOSTART: ON" : "AUTOSTART: OFF";
+                _btnAutoStart.Text = "AUTOSTART";
                 _btnAutoStart.IsActive = enabled;
                 _btnAutoStart.Invalidate();
             }
@@ -3552,7 +4251,7 @@ namespace Dexplay
             catch { }
 
             _trayIcon = new NotifyIcon();
-            _trayIcon.Text = "Dexplay — Crystal Clear Desktop Music Island";
+            _trayIcon.Text = "Dexplay 3.0 — Apex Desktop Music Island";
             _trayIcon.Icon = appIcon;
             _trayIcon.Visible = true;
 
@@ -3600,7 +4299,7 @@ namespace Dexplay
         // ====================================================================
         private void BuildUI()
         {
-            // HEADER BAR (Dynamic Island / Notch)
+            // HEADER BAR (Dexplay 3.0 Dynamic Island / Notch)
             _headerPanel = new Panel
             {
                 Location = new System.Drawing.Point(0, 0),
@@ -3616,22 +4315,28 @@ namespace Dexplay
             _headerPanel.DragEnter += (s, e) => OnDragEnter(e);
             _headerPanel.DragDrop += (s, e) => OnDragDrop(e);
 
-            _btnHeaderPlay = new VectorButton(VectorIconType.Play, 10, 8, 32, 32)
+            // NEW BRAND LOGO MARK (Embedded Dexplay 3D "D" Icon with live pulse ring)
+            _brandLogo = new BrandLogoControl
             {
-                IsCircleButton = true,
-                CircleBgColor = _accent,
-                SecondaryColor = _secondaryAccent
+                Location = new System.Drawing.Point(10, 8),
+                Size = new System.Drawing.Size(36, 36),
+                AccentColor = _accent,
+                SecondaryColor = _secondaryAccent,
+                ShowPulseRing = true
             };
-            _btnHeaderPlay.Click += (s, e) => TogglePlay();
+            _toolTip.SetToolTip(_brandLogo, "Dexplay 3.0 — Click to Expand / Collapse");
+            _brandLogo.Click += (s, e) => ToggleExpand();
 
+            // 2-Line Track Title + Artist Readout
             _lblHeaderTitle = new Label
             {
-                Location = new System.Drawing.Point(50, 11),
-                Size = new System.Drawing.Size(218, 24),
-                Text = _currentTrack.Artist + " — " + _currentTrack.Title,
+                Location = new System.Drawing.Point(56, 6),
+                Size = new System.Drawing.Size(200, 24),
+                Text = _currentTrack.Title,
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = System.Drawing.Color.White,
-                Font = new System.Drawing.Font("Segoe UI", 9.5f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 9.0f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleLeft,
                 AutoEllipsis = true,
                 UseCompatibleTextRendering = false,
                 UseMnemonic = false,
@@ -3639,35 +4344,77 @@ namespace Dexplay
             };
             _lblHeaderTitle.Click += (s, e) => ToggleExpand();
 
+            _lblHeaderArtist = new Label
+            {
+                Location = new System.Drawing.Point(56, 29),
+                Size = new System.Drawing.Size(200, 20),
+                Text = _currentTrack.Artist,
+                BackColor = System.Drawing.Color.Transparent,
+                ForeColor = _textMuted,
+                Font = new System.Drawing.Font("Segoe UI", 7.5f),
+                TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true,
+                UseCompatibleTextRendering = false,
+                UseMnemonic = false,
+                Cursor = Cursors.Hand
+            };
+            _lblHeaderArtist.Click += (s, e) => ToggleExpand();
+
             _miniEq = new MiniEqualizer
             {
-                Location = new System.Drawing.Point(276, 13),
-                Size = new System.Drawing.Size(24, 22),
+                Location = new System.Drawing.Point(248, 15),
+                Size = new System.Drawing.Size(22, 22),
                 AccentColor = _accent,
                 SecondaryColor = _secondaryAccent
             };
 
-            _btnHeaderSearch = new VectorButton(VectorIconType.Search, 306, 9, 28, 28)
+            // Compact Island Transport Cluster (Prev / Play-Pause / Next)
+            _btnHeaderPrev = new VectorButton(VectorIconType.Prev, 274, 13, 24, 26)
+            {
+                NormalColor = _textMuted,
+                HoverColor = System.Drawing.Color.White
+            };
+            _toolTip.SetToolTip(_btnHeaderPrev, "Previous Track");
+            _btnHeaderPrev.Click += (s, e) => PrevTrack();
+
+            _btnHeaderPlay = new VectorButton(VectorIconType.Play, 300, 10, 32, 32)
+            {
+                IsCircleButton = true,
+                CircleBgColor = _accent,
+                SecondaryColor = _secondaryAccent
+            };
+            _toolTip.SetToolTip(_btnHeaderPlay, "Play / Pause (Space)");
+            _btnHeaderPlay.Click += (s, e) => TogglePlay();
+
+            _btnHeaderNext = new VectorButton(VectorIconType.Next, 334, 13, 24, 26)
+            {
+                NormalColor = _textMuted,
+                HoverColor = System.Drawing.Color.White
+            };
+            _toolTip.SetToolTip(_btnHeaderNext, "Next Track");
+            _btnHeaderNext.Click += (s, e) => NextTrack();
+
+            _btnHeaderSearch = new VectorButton(VectorIconType.Search, 368, 12, 28, 28)
             {
                 NormalColor = _accent,
                 HoverColor = System.Drawing.Color.White
             };
-            _toolTip.SetToolTip(_btnHeaderSearch, "Search Official Audio (YouTube Music)");
+            _toolTip.SetToolTip(_btnHeaderSearch, "Search Official Audio (Ctrl+F)");
             _btnHeaderSearch.Click += (s, e) => OpenSearchTab();
 
-            _btnHeaderExpand = new VectorButton(VectorIconType.ChevronDown, 336, 9, 28, 28)
+            _btnHeaderExpand = new VectorButton(VectorIconType.ChevronDown, 398, 12, 28, 28)
             {
                 NormalColor = _accent,
                 HoverColor = System.Drawing.Color.White
             };
-            _toolTip.SetToolTip(_btnHeaderExpand, "Expand / Collapse Deck");
+            _toolTip.SetToolTip(_btnHeaderExpand, "Expand / Collapse Studio Deck");
             _btnHeaderExpand.Click += (s, e) => ToggleExpand();
 
-            _btnHeaderIsland = new VectorButton(VectorIconType.Island, 366, 9, 28, 28);
+            _btnHeaderIsland = new VectorButton(VectorIconType.Island, 428, 12, 28, 28);
             _toolTip.SetToolTip(_btnHeaderIsland, "Toggle Floating Island / Top Dock");
             _btnHeaderIsland.Click += (s, e) => ToggleIsland();
 
-            _btnHeaderPin = new VectorButton(VectorIconType.Pin, 396, 9, 28, 28);
+            _btnHeaderPin = new VectorButton(VectorIconType.Pin, 458, 12, 28, 28);
             _toolTip.SetToolTip(_btnHeaderPin, "Pin Always On Top");
             _btnHeaderPin.Click += (s, e) =>
             {
@@ -3678,13 +4425,17 @@ namespace Dexplay
                 SaveCurrentConfig();
             };
 
-            _btnHeaderClose = new VectorButton(VectorIconType.Close, 426, 9, 28, 28);
+            _btnHeaderClose = new VectorButton(VectorIconType.Close, 488, 12, 28, 28);
             _toolTip.SetToolTip(_btnHeaderClose, "Close Dexplay");
             _btnHeaderClose.Click += (s, e) => { this.Close(); };
 
-            _headerPanel.Controls.Add(_btnHeaderPlay);
+            _headerPanel.Controls.Add(_brandLogo);
             _headerPanel.Controls.Add(_lblHeaderTitle);
+            _headerPanel.Controls.Add(_lblHeaderArtist);
             _headerPanel.Controls.Add(_miniEq);
+            _headerPanel.Controls.Add(_btnHeaderPrev);
+            _headerPanel.Controls.Add(_btnHeaderPlay);
+            _headerPanel.Controls.Add(_btnHeaderNext);
             _headerPanel.Controls.Add(_btnHeaderSearch);
             _headerPanel.Controls.Add(_btnHeaderExpand);
             _headerPanel.Controls.Add(_btnHeaderIsland);
@@ -3705,10 +4456,10 @@ namespace Dexplay
             _deckPanel.DragEnter += (s, e) => OnDragEnter(e);
             _deckPanel.DragDrop += (s, e) => OnDragDrop(e);
 
-            // Crystal Segmented Pill Navigation
+            // Segmented Pill Navigation with live Queue badge
             _segmentedBar = new CrystalSegmentedBar
             {
-                Location = new System.Drawing.Point(16, 4),
+                Location = new System.Drawing.Point(16, 6),
                 Size = new System.Drawing.Size(EXPANDED_W - 32, 34),
                 AccentColor = _accent,
                 SecondaryColor = _secondaryAccent
@@ -3733,7 +4484,6 @@ namespace Dexplay
             int w = _headerPanel.Width;
             int h = _headerPanel.Height;
 
-            // Subtle crystal separator hairline at bottom of header when expanded
             if (_isExpanded)
             {
                 using (System.Drawing.Pen sep = new System.Drawing.Pen(System.Drawing.Color.FromArgb(26, 255, 255, 255), 1f))
@@ -3742,17 +4492,31 @@ namespace Dexplay
                 }
             }
 
-            // Ultra-thin luminous progress hairline along bottom edge of header
+            // Ultra-thin luminous divider between transport cluster & window actions
+            int divX = w - 164;
+            using (System.Drawing.Pen div = new System.Drawing.Pen(System.Drawing.Color.FromArgb(28, 255, 255, 255), 1f))
+            {
+                g.DrawLine(div, divX, 15, divX, h - 15);
+            }
+
+            // Cyan -> Amber luminous progress hairline along bottom edge of header
             if (_headerProgressPct > 0.002f)
             {
                 int barLeft = _isIsland ? 24 : 18;
                 int barMaxW = Math.Max(10, w - barLeft * 2);
                 float fillW = Math.Max(4f, barMaxW * Math.Min(1f, _headerProgressPct));
-                RectangleF pRect = new RectangleF(barLeft, h - 2.5f, fillW, 2f);
-                using (GraphicsPath pp = GlassGfx.CreateRoundRect(pRect, 1f))
+                RectangleF pRect = new RectangleF(barLeft, h - 2.8f, fillW, 2.2f);
+                using (GraphicsPath pp = GlassGfx.CreateRoundRect(pRect, 1.1f))
                 using (LinearGradientBrush pb = new LinearGradientBrush(new RectangleF(barLeft, h - 3f, barMaxW, 3f), _accent, _secondaryAccent, 0f))
                 {
                     g.FillPath(pb, pp);
+                }
+                using (SolidBrush tipGlow = new SolidBrush(System.Drawing.Color.FromArgb(140, _secondaryAccent)))
+                using (SolidBrush tipCore = new SolidBrush(System.Drawing.Color.White))
+                {
+                    float tx = barLeft + fillW;
+                    g.FillEllipse(tipGlow, tx - 3.5f, h - 5.2f, 7f, 7f);
+                    g.FillEllipse(tipCore, tx - 1.4f, h - 3.1f, 2.8f, 2.8f);
                 }
             }
         }
@@ -3762,17 +4526,28 @@ namespace Dexplay
             if (_headerPanel == null || _btnHeaderClose == null) return;
             _headerPanel.Width = width;
 
-            _btnHeaderClose.Location = new System.Drawing.Point(width - 38, 10);
-            _btnHeaderPin.Location = new System.Drawing.Point(width - 68, 10);
-            _btnHeaderIsland.Location = new System.Drawing.Point(width - 98, 10);
-            _btnHeaderExpand.Location = new System.Drawing.Point(width - 128, 10);
-            _btnHeaderSearch.Location = new System.Drawing.Point(width - 158, 10);
-            _miniEq.Location = new System.Drawing.Point(width - 188, 13);
+            _btnHeaderClose.Location = new System.Drawing.Point(width - 38, 15);
+            _btnHeaderPin.Location = new System.Drawing.Point(width - 68, 15);
+            _btnHeaderIsland.Location = new System.Drawing.Point(width - 98, 15);
+            _btnHeaderExpand.Location = new System.Drawing.Point(width - 128, 15);
+            _btnHeaderSearch.Location = new System.Drawing.Point(width - 158, 15);
 
-            int titleX = 50;
-            int titleW = Math.Max(120, (width - 196) - titleX);
-            _lblHeaderTitle.Location = new System.Drawing.Point(titleX, 9);
-            _lblHeaderTitle.Size = new System.Drawing.Size(titleW, 30);
+            _btnHeaderNext.Location = new System.Drawing.Point(width - 194, 16);
+            _btnHeaderPlay.Location = new System.Drawing.Point(width - 228, 13);
+            _btnHeaderPrev.Location = new System.Drawing.Point(width - 254, 16);
+            _miniEq.Location = new System.Drawing.Point(width - 282, 18);
+
+            if (_brandLogo != null) _brandLogo.Location = new System.Drawing.Point(12, 11);
+
+            int titleX = 56;
+            int titleW = Math.Max(90, (width - 290) - titleX);
+            _lblHeaderTitle.Location = new System.Drawing.Point(titleX, 6);
+            _lblHeaderTitle.Size = new System.Drawing.Size(titleW, 24);
+            if (_lblHeaderArtist != null)
+            {
+                _lblHeaderArtist.Location = new System.Drawing.Point(titleX, 29);
+                _lblHeaderArtist.Size = new System.Drawing.Size(titleW, 20);
+            }
         }
 
         private void OpenSearchTab()
@@ -3782,14 +4557,14 @@ namespace Dexplay
             if (_txtSearch != null) _txtSearch.Focus();
         }
 
-        // --- TAB 0: CRYSTAL DECK VIEW ---
+        // --- TAB 0: DEXPLAY 3.0 HERO NOW-PLAYING DECK ---
         private void BuildTabDeck()
         {
-            int contentW = EXPANDED_W - 32;
-            int contentH = EXPANDED_H - COLLAPSED_H - 52;
+            int contentW = EXPANDED_W - 32; // 628px
+            int contentH = EXPANDED_H - COLLAPSED_H - 54; // 484px
             Panel p = new Panel
             {
-                Location = new System.Drawing.Point(16, 44),
+                Location = new System.Drawing.Point(16, 48),
                 Size = new System.Drawing.Size(contentW, contentH),
                 BackColor = System.Drawing.Color.Transparent,
                 Visible = true
@@ -3799,26 +4574,27 @@ namespace Dexplay
             _deckCard = new GlassCard
             {
                 Location = new System.Drawing.Point(0, 0),
-                Size = new System.Drawing.Size(contentW, 154),
-                CornerRadius = 14
+                Size = new System.Drawing.Size(contentW, 184),
+                CornerRadius = 15
             };
 
-            _vinylDisc = new VinylDiscControl(66)
+            _vinylDisc = new VinylDiscControl(88)
             {
                 Location = new System.Drawing.Point(14, 14),
                 AccentColor = _accent,
                 SecondaryColor = _secondaryAccent
             };
+            _toolTip.SetToolTip(_vinylDisc, "Click disc to Play / Pause");
             _vinylDisc.DiscClicked += (s, e) => TogglePlay();
 
             _lblTrackTitle = new Label
             {
-                Location = new System.Drawing.Point(92, 10),
-                Size = new System.Drawing.Size(contentW - 194, 34),
+                Location = new System.Drawing.Point(114, 12),
+                Size = new System.Drawing.Size(contentW - 220, 34),
                 Text = _currentTrack.Title,
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = System.Drawing.Color.White,
-                Font = new System.Drawing.Font("Segoe UI", 12f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 13.5f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleLeft,
                 AutoEllipsis = true,
                 UseMnemonic = false
@@ -3826,12 +4602,12 @@ namespace Dexplay
 
             _lblTrackArtist = new Label
             {
-                Location = new System.Drawing.Point(92, 44),
-                Size = new System.Drawing.Size(contentW - 194, 24),
+                Location = new System.Drawing.Point(114, 46),
+                Size = new System.Drawing.Size(contentW - 220, 24),
                 Text = _currentTrack.Artist,
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _textMuted,
-                Font = new System.Drawing.Font("Segoe UI", 9.5f),
+                Font = new System.Drawing.Font("Segoe UI", 9.8f),
                 TextAlign = ContentAlignment.MiddleLeft,
                 AutoEllipsis = true,
                 UseMnemonic = false
@@ -3839,59 +4615,65 @@ namespace Dexplay
 
             _lblSourceBadge = new Label
             {
-                Location = new System.Drawing.Point(92, 68),
-                Size = new System.Drawing.Size(240, 18),
-                Text = "YT MUSIC • OFFICIAL AUDIO",
+                Location = new System.Drawing.Point(114, 72),
+                Size = new System.Drawing.Size(290, 18),
+                Text = "READY • DROP AUDIO OR SEARCH",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _accent,
-                Font = new System.Drawing.Font("Segoe UI", 7.2f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 7.4f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleLeft,
                 UseMnemonic = false
             };
 
+            // Favorite Heart + Loop Mode Pill (Top-Right of Hero Card)
+            _btnDeckFav = new VectorButton(VectorIconType.Heart, contentW - 122, 14, 30, 30)
+            {
+                NormalColor = _textMuted,
+                HoverColor = System.Drawing.Color.FromArgb(255, 110, 140),
+                ActiveColor = System.Drawing.Color.FromArgb(255, 92, 130)
+            };
+            _toolTip.SetToolTip(_btnDeckFav, "Favorite / Unfavorite Track");
+            _btnDeckFav.Click += (s, e) => ToggleFavoriteCurrent();
+
             _btnLoop = new GlassButton
             {
-                Text = "LOOP: OFF",
+                Text = "RPT: OFF",
                 IsPill = true,
-                Location = new System.Drawing.Point(contentW - 96, 16),
-                Size = new System.Drawing.Size(82, 26),
-                Font = new System.Drawing.Font("Segoe UI", 7.5f, FontStyle.Bold)
+                Location = new System.Drawing.Point(contentW - 88, 16),
+                Size = new System.Drawing.Size(76, 26),
+                Font = new System.Drawing.Font("Segoe UI", 6.8f, FontStyle.Bold)
             };
-            _btnLoop.Click += (s, e) =>
-            {
-                _isLooping = !_isLooping;
-                _btnLoop.IsActive = _isLooping;
-                _btnLoop.Text = _isLooping ? "LOOP: ON" : "LOOP: OFF";
-                _btnLoop.Invalidate();
-                SaveCurrentConfig();
-            };
+            _toolTip.SetToolTip(_btnLoop, "Cycle Repeat: Off / All / One (R)");
+            _btnLoop.Click += (s, e) => CycleRepeatMode();
 
             _visualizer = new VisualizerPanel
             {
-                Location = new System.Drawing.Point(14, 92),
-                Size = new System.Drawing.Size(contentW - 28, 52),
+                Location = new System.Drawing.Point(14, 112),
+                Size = new System.Drawing.Size(contentW - 28, 60),
                 AccentColor = _accent,
                 SecondaryColor = _secondaryAccent
             };
+            _toolTip.SetToolTip(_visualizer, "Click to cycle visualizer: Spectrum / Mirror / Oscillo / Dot Matrix / Aurora");
             _visualizer.ModeChanged += (m) => SaveCurrentConfig();
 
             _deckCard.Controls.Add(_vinylDisc);
             _deckCard.Controls.Add(_lblTrackTitle);
             _deckCard.Controls.Add(_lblTrackArtist);
             _deckCard.Controls.Add(_lblSourceBadge);
+            _deckCard.Controls.Add(_btnDeckFav);
             _deckCard.Controls.Add(_btnLoop);
             _deckCard.Controls.Add(_visualizer);
             p.Controls.Add(_deckCard);
 
-            // 2. CRYSTAL SCRUB BAR & TIME READOUT
+            // 2. INTERACTIVE SCRUB BAR WITH HOVER TIMESTAMP PREVIEW
             _lblTimeCur = new Label
             {
-                Location = new System.Drawing.Point(2, 162),
-                Size = new System.Drawing.Size(48, 22),
+                Location = new System.Drawing.Point(0, 198),
+                Size = new System.Drawing.Size(56, 22),
                 Text = "0:00",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _textMuted,
-                Font = new System.Drawing.Font("Consolas", 8.5f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Consolas", 8.2f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleLeft,
                 UseCompatibleTextRendering = false,
                 UseMnemonic = false
@@ -3899,13 +4681,14 @@ namespace Dexplay
 
             _scrubBar = new DarkSlider
             {
-                Location = new System.Drawing.Point(52, 162),
-                Size = new System.Drawing.Size(contentW - 104, 22),
+                Location = new System.Drawing.Point(58, 194),
+                Size = new System.Drawing.Size(contentW - 116, 30),
                 Minimum = 0,
                 Maximum = 233000,
                 Value = 0,
                 AccentColor = _accent,
-                SecondaryColor = _secondaryAccent
+                SecondaryColor = _secondaryAccent,
+                HoverLabelFormatter = (val) => FormatTime(val)
             };
             _scrubBar.UserSeek += (s, e) => _player.Seek(_scrubBar.Value);
             _scrubBar.ValueChanged += (s, e) =>
@@ -3918,12 +4701,12 @@ namespace Dexplay
 
             _lblTimeTot = new Label
             {
-                Location = new System.Drawing.Point(contentW - 50, 162),
-                Size = new System.Drawing.Size(48, 22),
-                Text = "3:53",
+                Location = new System.Drawing.Point(contentW - 56, 198),
+                Size = new System.Drawing.Size(56, 22),
+                Text = "0:00",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _textMuted,
-                Font = new System.Drawing.Font("Consolas", 8.5f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Consolas", 8.2f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleRight,
                 UseCompatibleTextRendering = false,
                 UseMnemonic = false
@@ -3934,52 +4717,71 @@ namespace Dexplay
             p.Controls.Add(_lblTimeTot);
 
             // 3. BALANCED TRANSPORT & QUICK CONTROLS ROW
-            int rowY = 198;
+            int rowY = 232;
             _btnQuickSkin = new GlassButton
             {
                 Text = "THEME 1",
                 IsPill = true,
-                Location = new System.Drawing.Point(0, rowY + 8),
-                Size = new System.Drawing.Size(82, 28),
-                Font = new System.Drawing.Font("Segoe UI", 7.6f, FontStyle.Bold)
+                Location = new System.Drawing.Point(0, rowY + 11),
+                Size = new System.Drawing.Size(78, 28),
+                Font = new System.Drawing.Font("Segoe UI", 7.3f, FontStyle.Bold)
             };
-            _toolTip.SetToolTip(_btnQuickSkin, "Cycle Crystal Themes (Ctrl+Alt+T)");
+            _toolTip.SetToolTip(_btnQuickSkin, "Cycle Themes (Ctrl+Alt+T)");
             _btnQuickSkin.Click += (s, e) => CycleSkin();
 
             _btnQuickClarity = new GlassButton
             {
-                Text = "GLASS 93%",
+                Text = "GLASS 92%",
                 IsPill = true,
-                Location = new System.Drawing.Point(88, rowY + 8),
-                Size = new System.Drawing.Size(86, 28),
-                Font = new System.Drawing.Font("Segoe UI", 7.6f, FontStyle.Bold)
+                Location = new System.Drawing.Point(84, rowY + 11),
+                Size = new System.Drawing.Size(96, 28),
+                Font = new System.Drawing.Font("Segoe UI", 7.1f, FontStyle.Bold)
             };
-            _toolTip.SetToolTip(_btnQuickClarity, "Cycle Crystal Glass Transparency");
+            _toolTip.SetToolTip(_btnQuickClarity, "Cycle Glass Transparency");
             _btnQuickClarity.Click += (s, e) => CycleGlassClarity();
 
             int cx = contentW / 2;
-            _btnDeckPlay = new VectorButton(VectorIconType.Play, cx - 23, rowY, 46, 46)
+            _btnDeckShuffle = new VectorButton(VectorIconType.Shuffle, cx - 104, rowY + 9, 32, 32)
+            {
+                NormalColor = _textMuted,
+                HoverColor = System.Drawing.Color.White,
+                ActiveColor = _accent
+            };
+            _toolTip.SetToolTip(_btnDeckShuffle, "Toggle Shuffle (S)");
+            _btnDeckShuffle.Click += (s, e) => ToggleShuffle();
+
+            _btnDeckPrev = new VectorButton(VectorIconType.Prev, cx - 66, rowY + 7, 36, 36);
+            _btnDeckPlay = new VectorButton(VectorIconType.Play, cx - 25, rowY, 50, 50)
             {
                 IsCircleButton = true,
                 CircleBgColor = _accent,
                 SecondaryColor = _secondaryAccent
             };
-            _btnDeckPrev = new VectorButton(VectorIconType.Prev, cx - 64, rowY + 6, 34, 34);
-            _btnDeckNext = new VectorButton(VectorIconType.Next, cx + 30, rowY + 6, 34, 34);
+            _btnDeckNext = new VectorButton(VectorIconType.Next, cx + 30, rowY + 7, 36, 36);
+
+            _btnDeckRepeat = new VectorButton(VectorIconType.Repeat, cx + 72, rowY + 9, 32, 32)
+            {
+                NormalColor = _textMuted,
+                HoverColor = System.Drawing.Color.White,
+                ActiveColor = _secondaryAccent
+            };
+            _toolTip.SetToolTip(_btnDeckRepeat, "Cycle Repeat: Off / All / One (R)");
+            _btnDeckRepeat.Click += (s, e) => CycleRepeatMode();
 
             _btnDeckPrev.Click += (s, e) => PrevTrack();
             _btnDeckPlay.Click += (s, e) => TogglePlay();
             _btnDeckNext.Click += (s, e) => NextTrack();
 
-            _btnDeckVol = new VectorButton(VectorIconType.Volume, contentW - 178, rowY + 8, 28, 28);
+            _btnDeckVol = new VectorButton(VectorIconType.Volume, contentW - 180, rowY + 11, 28, 28);
             _btnDeckVol.NormalColor = _textMuted;
             _btnDeckVol.HoverColor = _accent;
             _btnDeckVol.ActiveColor = System.Drawing.Color.FromArgb(248, 113, 113);
+            _toolTip.SetToolTip(_btnDeckVol, "Mute / Unmute (M)");
             _btnDeckVol.Click += (s, e) => ToggleMute();
 
             _deckVolumeBar = new DarkSlider
             {
-                Location = new System.Drawing.Point(contentW - 148, rowY + 11),
+                Location = new System.Drawing.Point(contentW - 150, rowY + 14),
                 Size = new System.Drawing.Size(112, 22),
                 Minimum = 0,
                 Maximum = 100,
@@ -3990,7 +4792,7 @@ namespace Dexplay
 
             _lblVolPct = new Label
             {
-                Location = new System.Drawing.Point(contentW - 36, rowY + 11),
+                Location = new System.Drawing.Point(contentW - 36, rowY + 14),
                 Size = new System.Drawing.Size(36, 22),
                 Text = "75%",
                 BackColor = System.Drawing.Color.Transparent,
@@ -4022,82 +4824,66 @@ namespace Dexplay
 
             p.Controls.Add(_btnQuickSkin);
             p.Controls.Add(_btnQuickClarity);
+            p.Controls.Add(_btnDeckShuffle);
             p.Controls.Add(_btnDeckPrev);
             p.Controls.Add(_btnDeckPlay);
             p.Controls.Add(_btnDeckNext);
+            p.Controls.Add(_btnDeckRepeat);
             p.Controls.Add(_btnDeckVol);
             p.Controls.Add(_deckVolumeBar);
             p.Controls.Add(_lblVolPct);
 
-            // 4. TELEMETRY & LIVE SYNCED LYRICS PEEK GLASS CARD
-            _deckInfoCard = new GlassCard
-            {
-                Location = new System.Drawing.Point(0, 260),
-                Size = new System.Drawing.Size(contentW, contentH - 264),
-                CornerRadius = 14
-            };
-            _deckInfoCard.Paint += (s, e) =>
-            {
-                using (System.Drawing.Pen div = new System.Drawing.Pen(System.Drawing.Color.FromArgb(24, 255, 255, 255), 1f))
-                {
-                    e.Graphics.DrawLine(div, 14, 54, _deckInfoCard.Width - 14, 54);
-                }
-            };
+            // 4. SPLIT BOTTOM CARDS: LIVE SYNCED LYRICS (LEFT) + ENGINE & SLEEP TIMER (RIGHT)
+            int botY = 298;
+            int botH = contentH - botY - 6; // ~180px
+            int rightW = 216;
+            int leftW = contentW - rightW - 10;
 
-            _lblDeckEngine = new Label
+            _deckLyricCard = new GlassCard
             {
-                Location = new System.Drawing.Point(14, 12),
-                Size = new System.Drawing.Size(260, 18),
-                Text = "DEXPLAY AUDIO ENGINE • DSP ACTIVE",
-                BackColor = System.Drawing.Color.Transparent,
-                ForeColor = _accent,
-                Font = new System.Drawing.Font("Segoe UI", 8f, FontStyle.Bold),
-                UseMnemonic = false
+                Location = new System.Drawing.Point(0, botY),
+                Size = new System.Drawing.Size(leftW, botH),
+                CornerRadius = 14,
+                Cursor = Cursors.Hand
             };
-
-            _lblDeckQuality = new Label
-            {
-                Location = new System.Drawing.Point(14, 30),
-                Size = new System.Drawing.Size(contentW - 140, 18),
-                Text = "EQ: Flat • Bass: OFF • Tempo: 100%",
-                BackColor = System.Drawing.Color.Transparent,
-                ForeColor = _textMuted,
-                Font = new System.Drawing.Font("Segoe UI", 8.2f),
-                AutoEllipsis = true,
-                UseMnemonic = false
-            };
-
-            _btnOpenStudio = new GlassButton
-            {
-                Text = "EQ STUDIO",
-                IsPill = true,
-                Location = new System.Drawing.Point(contentW - 110, 14),
-                Size = new System.Drawing.Size(96, 28),
-                Font = new System.Drawing.Font("Segoe UI", 7.6f, FontStyle.Bold)
-            };
-            _btnOpenStudio.Click += (s, e) => SwitchTab(5);
+            _deckLyricCard.Click += (s, e) => SwitchTab(2);
 
             _lblDeckDetails = new Label
             {
-                Location = new System.Drawing.Point(14, 60),
-                Size = new System.Drawing.Size(contentW - 28, 18),
+                Location = new System.Drawing.Point(16, 12),
+                Size = new System.Drawing.Size(leftW - 32, 18),
                 Text = "LIVE SYNCED LYRICS",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _accent,
-                Font = new System.Drawing.Font("Segoe UI", 7.2f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 7.3f, FontStyle.Bold),
                 UseMnemonic = false,
                 Cursor = Cursors.Hand
             };
             _lblDeckDetails.Click += (s, e) => SwitchTab(2);
 
+            _lblDeckLyricPrev = new Label
+            {
+                Location = new System.Drawing.Point(16, 40),
+                Size = new System.Drawing.Size(leftW - 32, 24),
+                Text = "",
+                BackColor = System.Drawing.Color.Transparent,
+                ForeColor = System.Drawing.Color.FromArgb(120, 148, 180),
+                Font = new System.Drawing.Font("Segoe UI", 8.8f),
+                TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true,
+                UseMnemonic = false,
+                Cursor = Cursors.Hand
+            };
+            _lblDeckLyricPrev.Click += (s, e) => SwitchTab(2);
+
             _lblDeckLyricCur = new Label
             {
-                Location = new System.Drawing.Point(14, 79),
-                Size = new System.Drawing.Size(contentW - 28, 28),
-                Text = "Press Play to stream & follow synced lyrics...",
+                Location = new System.Drawing.Point(16, 70),
+                Size = new System.Drawing.Size(leftW - 32, 34),
+                Text = "No synced lyrics yet",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = System.Drawing.Color.White,
-                Font = new System.Drawing.Font("Segoe UI", 10f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 10.8f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleLeft,
                 AutoEllipsis = true,
                 UseMnemonic = false,
@@ -4107,12 +4893,12 @@ namespace Dexplay
 
             _lblDeckLyricNext = new Label
             {
-                Location = new System.Drawing.Point(14, 108),
-                Size = new System.Drawing.Size(contentW - 28, 24),
-                Text = "Tip: Drag & drop local MP3, FLAC, WAV, or M4A anywhere on Dexplay",
+                Location = new System.Drawing.Point(16, 110),
+                Size = new System.Drawing.Size(leftW - 32, 24),
+                Text = "Drag & drop MP3, FLAC, WAV, or M4A anywhere",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _textMuted,
-                Font = new System.Drawing.Font("Segoe UI", 8.5f),
+                Font = new System.Drawing.Font("Segoe UI", 8.8f),
                 TextAlign = ContentAlignment.MiddleLeft,
                 AutoEllipsis = true,
                 UseMnemonic = false,
@@ -4120,13 +4906,83 @@ namespace Dexplay
             };
             _lblDeckLyricNext.Click += (s, e) => SwitchTab(2);
 
+            Label lblLyricHint = new Label
+            {
+                Location = new System.Drawing.Point(16, botH - 26),
+                Size = new System.Drawing.Size(leftW - 32, 16),
+                Text = "Click to open full Lyrics view • Ctrl+F to Search",
+                BackColor = System.Drawing.Color.Transparent,
+                ForeColor = System.Drawing.Color.FromArgb(115, 140, 170),
+                Font = new System.Drawing.Font("Segoe UI", 7.1f),
+                UseMnemonic = false,
+                Cursor = Cursors.Hand
+            };
+            lblLyricHint.Click += (s, e) => SwitchTab(2);
+
+            _deckLyricCard.Controls.Add(_lblDeckDetails);
+            _deckLyricCard.Controls.Add(_lblDeckLyricPrev);
+            _deckLyricCard.Controls.Add(_lblDeckLyricCur);
+            _deckLyricCard.Controls.Add(_lblDeckLyricNext);
+            _deckLyricCard.Controls.Add(lblLyricHint);
+
+            // Right card: Audio Engine & Quick Actions
+            _deckInfoCard = new GlassCard
+            {
+                Location = new System.Drawing.Point(leftW + 10, botY),
+                Size = new System.Drawing.Size(rightW, botH),
+                CornerRadius = 14
+            };
+
+            _lblDeckEngine = new Label
+            {
+                Location = new System.Drawing.Point(14, 12),
+                Size = new System.Drawing.Size(rightW - 28, 18),
+                Text = "AUDIO ENGINE • v3.0",
+                BackColor = System.Drawing.Color.Transparent,
+                ForeColor = _accent,
+                Font = new System.Drawing.Font("Segoe UI", 7.3f, FontStyle.Bold),
+                UseMnemonic = false
+            };
+
+            _lblDeckQuality = new Label
+            {
+                Location = new System.Drawing.Point(14, 34),
+                Size = new System.Drawing.Size(rightW - 28, 60),
+                Text = "EQ    : Flat\nBASS  : OFF\nTEMPO : 100%",
+                BackColor = System.Drawing.Color.Transparent,
+                ForeColor = _textMuted,
+                Font = new System.Drawing.Font("Consolas", 7.8f, FontStyle.Bold),
+                UseMnemonic = false
+            };
+
+            _btnDeckSleepChip = new GlassButton
+            {
+                Text = "SLEEP: OFF",
+                IsPill = true,
+                Location = new System.Drawing.Point(14, botH - 76),
+                Size = new System.Drawing.Size(rightW - 28, 28),
+                Font = new System.Drawing.Font("Segoe UI", 7.4f, FontStyle.Bold)
+            };
+            _toolTip.SetToolTip(_btnDeckSleepChip, "Cycle Sleep Timer: Off / 15m / 30m / 60m");
+            _btnDeckSleepChip.Click += (s, e) => CycleSleepTimer();
+
+            _btnOpenStudio = new GlassButton
+            {
+                Text = "OPEN STUDIO",
+                IsPill = true,
+                IsActive = true,
+                Location = new System.Drawing.Point(14, botH - 42),
+                Size = new System.Drawing.Size(rightW - 28, 28),
+                Font = new System.Drawing.Font("Segoe UI", 7.5f, FontStyle.Bold)
+            };
+            _btnOpenStudio.Click += (s, e) => SwitchTab(5);
+
             _deckInfoCard.Controls.Add(_lblDeckEngine);
             _deckInfoCard.Controls.Add(_lblDeckQuality);
+            _deckInfoCard.Controls.Add(_btnDeckSleepChip);
             _deckInfoCard.Controls.Add(_btnOpenStudio);
-            _deckInfoCard.Controls.Add(_lblDeckDetails);
-            _deckInfoCard.Controls.Add(_lblDeckLyricCur);
-            _deckInfoCard.Controls.Add(_lblDeckLyricNext);
 
+            p.Controls.Add(_deckLyricCard);
             p.Controls.Add(_deckInfoCard);
 
             _tabPanels[0] = p;
@@ -4154,14 +5010,22 @@ namespace Dexplay
             SaveCurrentConfig();
         }
 
-        // --- TAB 1: YOUTUBE MUSIC SEARCH ---
+        // --- TAB 1: OFFICIAL AUDIO SEARCH WITH MOOD CHIPS & ADD-TO-QUEUE ---
+        private RectangleF GetSearchAddRect(Rectangle itemBounds)
+        {
+            float cardRight = itemBounds.Right - 6f;
+            float cardTop = itemBounds.Y + 2f;
+            float cardH = itemBounds.Height - 4f;
+            return new RectangleF(cardRight - 62f, cardTop + (cardH - 24f) / 2f, 54f, 24f);
+        }
+
         private void BuildTabSearch()
         {
             int contentW = EXPANDED_W - 32;
-            int contentH = EXPANDED_H - COLLAPSED_H - 52;
+            int contentH = EXPANDED_H - COLLAPSED_H - 54;
             Panel p = new Panel
             {
-                Location = new System.Drawing.Point(16, 44),
+                Location = new System.Drawing.Point(16, 48),
                 Size = new System.Drawing.Size(contentW, contentH),
                 BackColor = System.Drawing.Color.Transparent,
                 Visible = false
@@ -4169,8 +5033,8 @@ namespace Dexplay
 
             _searchBox = new CrystalSearchBox
             {
-                Location = new System.Drawing.Point(0, 2),
-                Size = new System.Drawing.Size(contentW - 98, 36),
+                Location = new System.Drawing.Point(0, 0),
+                Size = new System.Drawing.Size(contentW - 100, 38),
                 Placeholder = "Search song title, artist, or official audio..."
             };
             _txtSearch = _searchBox.InnerTextBox;
@@ -4189,30 +5053,101 @@ namespace Dexplay
                 Text = "SEARCH",
                 IsActive = true,
                 CornerRadius = 11,
-                Location = new System.Drawing.Point(contentW - 90, 2),
-                Size = new System.Drawing.Size(90, 36),
+                Location = new System.Drawing.Point(contentW - 92, 0),
+                Size = new System.Drawing.Size(92, 38),
                 Font = new System.Drawing.Font("Segoe UI", 8.6f, FontStyle.Bold)
             };
             _btnSearchExec.Click += (s, e) => ExecuteYouTubeMusicSearch(_txtSearch.Text);
 
+            // Quick Mood / Discovery Chips
+            string[] moods = { "Lofi Beats", "Anime OST", "Acoustic", "J-Pop", "EDM Mix", "Jazz Chill" };
+            int chipGap = 6;
+            int chipW = (contentW - chipGap * (moods.Length - 1)) / moods.Length;
+            for (int i = 0; i < moods.Length; i++)
+            {
+                string qTerm = moods[i];
+                GlassButton mc = new GlassButton
+                {
+                    Text = qTerm,
+                    IsPill = true,
+                    Location = new System.Drawing.Point(i * (chipW + chipGap), 46),
+                    Size = new System.Drawing.Size(chipW, 24),
+                    Font = new System.Drawing.Font("Segoe UI", 7.3f, FontStyle.Bold)
+                };
+                mc.Click += (s, e) =>
+                {
+                    _txtSearch.Text = qTerm;
+                    ExecuteYouTubeMusicSearch(qTerm);
+                };
+                _searchMoodChips[i] = mc;
+                p.Controls.Add(mc);
+            }
+
             _lblSearchStatus = new Label
             {
-                Location = new System.Drawing.Point(2, 44),
-                Size = new System.Drawing.Size(contentW - 4, 18),
-                Text = "Type a song title or artist and press Enter to find official audio.",
+                Location = new System.Drawing.Point(2, 75),
+                Size = new System.Drawing.Size(contentW - 4, 22),
+                Text = "Search or tap a chip above • Double-click to play, + QUEUE to enqueue.",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _textMuted,
-                Font = new System.Drawing.Font("Segoe UI", 8.2f),
+                Font = new System.Drawing.Font("Segoe UI", 7.8f),
+                TextAlign = ContentAlignment.MiddleLeft,
                 UseMnemonic = false
             };
 
             _lstSearchResults = new DarkListBox
             {
-                Location = new System.Drawing.Point(0, 66),
-                Size = new System.Drawing.Size(contentW, contentH - 70),
-                ItemHeight = 54
+                Location = new System.Drawing.Point(0, 100),
+                Size = new System.Drawing.Size(contentW, contentH - 104),
+                ItemHeight = 56
             };
-            _lstSearchResults.DoubleClick += (s, e) => PlaySelectedSearchResult();
+            _lstSearchResults.MouseMove += (s, e) =>
+            {
+                int idx = _lstSearchResults.IndexFromPoint(e.Location);
+                int nextHover = -1;
+                if (idx >= 0 && _searchTracks != null && idx < _searchTracks.Count)
+                {
+                    Rectangle r = _lstSearchResults.GetItemRectangle(idx);
+                    if (GetSearchAddRect(r).Contains(e.Location)) nextHover = idx;
+                }
+                if (nextHover != _searchHoverAddIdx)
+                {
+                    _searchHoverAddIdx = nextHover;
+                    _lstSearchResults.Cursor = (nextHover >= 0) ? Cursors.Hand : Cursors.Default;
+                    _lstSearchResults.Invalidate();
+                }
+            };
+            _lstSearchResults.MouseLeave += (s, e) =>
+            {
+                if (_searchHoverAddIdx != -1) { _searchHoverAddIdx = -1; _lstSearchResults.Invalidate(); }
+            };
+            _lstSearchResults.MouseDown += (s, e) =>
+            {
+                if (e.Button != MouseButtons.Left) return;
+                int idx = _lstSearchResults.IndexFromPoint(e.Location);
+                if (idx >= 0 && _searchTracks != null && idx < _searchTracks.Count)
+                {
+                    Rectangle r = _lstSearchResults.GetItemRectangle(idx);
+                    if (GetSearchAddRect(r).Contains(e.Location))
+                    {
+                        bool added = EnqueueUniqueTrack(_searchTracks[idx], false);
+                        _lblSearchStatus.Text = added
+                            ? ("Added to queue: " + _searchTracks[idx].Artist + " — " + _searchTracks[idx].Title)
+                            : ("Already in queue: " + _searchTracks[idx].Title);
+                        return;
+                    }
+                }
+            };
+            _lstSearchResults.DoubleClick += (s, e) =>
+            {
+                if (_lstSearchResults.SelectedIndex >= 0 && _searchTracks != null && _lstSearchResults.SelectedIndex < _searchTracks.Count)
+                {
+                    Point pt = _lstSearchResults.PointToClient(Cursor.Position);
+                    Rectangle r = _lstSearchResults.GetItemRectangle(_lstSearchResults.SelectedIndex);
+                    if (GetSearchAddRect(r).Contains(pt)) return;
+                    PlaySelectedSearchResult();
+                }
+            };
             _lstSearchResults.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) PlaySelectedSearchResult(); };
             _lstSearchResults.DrawItem += (s, e) =>
             {
@@ -4226,16 +5161,16 @@ namespace Dexplay
                 }
 
                 RectangleF cardR = new RectangleF(e.Bounds.X + 2f, e.Bounds.Y + 2f, e.Bounds.Width - 6f, e.Bounds.Height - 4f);
-                using (GraphicsPath cp = GlassGfx.CreateRoundRect(cardR, 9f))
+                using (GraphicsPath cp = GlassGfx.CreateRoundRect(cardR, 10f))
                 {
                     System.Drawing.Color fillCol = isSelected
-                        ? GlassGfx.Blend(_surface, _accent, 0.14f)
-                        : GlassGfx.Blend(_bg, _surface, 0.55f);
+                        ? GlassGfx.Blend(_surface, _accent, 0.16f)
+                        : GlassGfx.Blend(_bg, _surface, 0.56f);
                     using (SolidBrush bgB = new SolidBrush(fillCol))
                     {
                         e.Graphics.FillPath(bgB, cp);
                     }
-                    using (System.Drawing.Pen borderP = new System.Drawing.Pen(isSelected ? _accent : System.Drawing.Color.FromArgb(28, 255, 255, 255), 1f))
+                    using (System.Drawing.Pen borderP = new System.Drawing.Pen(isSelected ? _accent : System.Drawing.Color.FromArgb(26, 255, 255, 255), 1f))
                     {
                         e.Graphics.DrawPath(borderP, cp);
                     }
@@ -4247,8 +5182,8 @@ namespace Dexplay
 
                     if (isSelected)
                     {
-                        using (GraphicsPath barP = GlassGfx.CreateRoundRect(new RectangleF(cardR.X + 3f, cardR.Y + 8f, 3f, cardR.Height - 16f), 1.5f))
-                        using (SolidBrush barB = new SolidBrush(_accent))
+                        using (GraphicsPath barP = GlassGfx.CreateRoundRect(new RectangleF(cardR.X + 3f, cardR.Y + 9f, 3f, cardR.Height - 18f), 1.5f))
+                        using (LinearGradientBrush barB = new LinearGradientBrush(barP.GetBounds(), _accent, _secondaryAccent, 90f))
                         {
                             e.Graphics.FillPath(barB, barP);
                         }
@@ -4256,9 +5191,9 @@ namespace Dexplay
 
                     int bx = (int)cardR.X + 12;
                     int by = (int)cardR.Y + ((int)cardR.Height - 18) / 2;
-                    RectangleF badgeR = new RectangleF(bx, by, 54f, 18f);
+                    RectangleF badgeR = new RectangleF(bx, by, 52f, 18f);
                     using (GraphicsPath bp = GlassGfx.CreateRoundRect(badgeR, 6f))
-                    using (SolidBrush bBg = new SolidBrush(System.Drawing.Color.FromArgb(32, _accent)))
+                    using (SolidBrush bBg = new SolidBrush(System.Drawing.Color.FromArgb(30, _accent)))
                     using (System.Drawing.Pen bPen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(95, _accent), 1f))
                     {
                         e.Graphics.FillPath(bBg, bp);
@@ -4267,14 +5202,28 @@ namespace Dexplay
                     TextRenderer.DrawText(e.Graphics, "OFFICIAL", _fontBadge, Rectangle.Round(badgeR), _accent,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
-                    int tx = bx + 64;
-                    int tw = (int)cardR.Right - tx - 10;
-                    Rectangle titleRect = new Rectangle(tx, (int)cardR.Y + 4, tw, 24);
-                    Rectangle artistRect = new Rectangle(tx, (int)cardR.Y + 26, tw, 20);
+                    // +Q Add to Queue Pill on right
+                    RectangleF addR = GetSearchAddRect(e.Bounds);
+                    bool addHover = (_searchHoverAddIdx == e.Index);
+                    using (GraphicsPath ap = GlassGfx.CreateRoundRect(addR, 8f))
+                    using (SolidBrush aBg = new SolidBrush(addHover ? _accent : System.Drawing.Color.FromArgb(26, 255, 255, 255)))
+                    using (System.Drawing.Pen aPen = new System.Drawing.Pen(addHover ? _accent : System.Drawing.Color.FromArgb(65, 255, 255, 255), 1f))
+                    {
+                        e.Graphics.FillPath(aBg, ap);
+                        e.Graphics.DrawPath(aPen, ap);
+                    }
+                    TextRenderer.DrawText(e.Graphics, "+ QUEUE", _fontBadge, Rectangle.Round(addR),
+                        addHover ? System.Drawing.Color.FromArgb(8, 13, 22) : System.Drawing.Color.FromArgb(215, 232, 250),
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+
+                    int tx = bx + 62;
+                    int tw = (int)addR.Left - tx - 10;
+                    Rectangle titleRect = new Rectangle(tx, (int)cardR.Y + 5, Math.Max(40, tw), 24);
+                    Rectangle artistRect = new Rectangle(tx, (int)cardR.Y + 27, Math.Max(40, tw), 20);
                     TextRenderer.DrawText(e.Graphics, item.Title, _fontListRegular, titleRect,
                         isSelected ? System.Drawing.Color.White : System.Drawing.Color.FromArgb(232, 240, 250),
                         TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-                    TextRenderer.DrawText(e.Graphics, item.Artist, _fontListSub, artistRect,
+                    TextRenderer.DrawText(e.Graphics, item.Artist + (item.DurationMs > 0 ? "  •  " + FormatTime(item.DurationMs) : ""), _fontListSub, artistRect,
                         _textMuted,
                         TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
                 }
@@ -4295,14 +5244,14 @@ namespace Dexplay
             _deckPanel.Controls.Add(p);
         }
 
-        // --- TAB 2: SYNCED LYRICS VIEW ---
+        // --- TAB 2: SYNCED LYRICS VIEW (AUTO-SCROLL, OFFSET & FONT SIZE) ---
         private void BuildTabLyrics()
         {
             int contentW = EXPANDED_W - 32;
-            int contentH = EXPANDED_H - COLLAPSED_H - 52;
+            int contentH = EXPANDED_H - COLLAPSED_H - 54;
             Panel p = new Panel
             {
-                Location = new System.Drawing.Point(16, 44),
+                Location = new System.Drawing.Point(16, 48),
                 Size = new System.Drawing.Size(contentW, contentH),
                 BackColor = System.Drawing.Color.Transparent,
                 Visible = false
@@ -4311,34 +5260,112 @@ namespace Dexplay
             _lyricsHeaderCard = new GlassCard
             {
                 Location = new System.Drawing.Point(0, 0),
-                Size = new System.Drawing.Size(contentW, 34),
-                CornerRadius = 10
+                Size = new System.Drawing.Size(contentW, 40),
+                CornerRadius = 11
             };
 
             _lblLyricsHeader = new Label
             {
                 Location = new System.Drawing.Point(12, 0),
-                Size = new System.Drawing.Size(contentW - 24, 34),
-                Text = "LRCLIB SYNCED LYRICS • Click any line to jump to timestamp",
+                Size = new System.Drawing.Size(contentW - 356, 40),
+                Text = "SYNCED LYRICS",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _accent,
-                Font = new System.Drawing.Font("Segoe UI", 8.2f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 8f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true,
                 UseMnemonic = false
             };
+
+            int ctrlX = contentW - 340;
+            _btnLyricOffsetMinus = new GlassButton
+            {
+                Text = "-0.5s",
+                IsPill = true,
+                Location = new System.Drawing.Point(ctrlX, 7),
+                Size = new System.Drawing.Size(52, 26),
+                Font = new System.Drawing.Font("Segoe UI", 6.9f, FontStyle.Bold)
+            };
+            _toolTip.SetToolTip(_btnLyricOffsetMinus, "Shift lyrics earlier by 0.5s");
+            _btnLyricOffsetMinus.Click += (s, e) => AdjustLyricOffset(-500);
+
+            _btnLyricOffsetReset = new GlassButton
+            {
+                Text = "0.0s",
+                IsPill = true,
+                Location = new System.Drawing.Point(ctrlX + 56, 7),
+                Size = new System.Drawing.Size(50, 26),
+                Font = new System.Drawing.Font("Consolas", 6.9f, FontStyle.Bold)
+            };
+            _toolTip.SetToolTip(_btnLyricOffsetReset, "Reset lyric timing offset");
+            _btnLyricOffsetReset.Click += (s, e) => { _lyricOffsetMs = 0; UpdateLyricControlsUI(); SaveCurrentConfig(); };
+
+            _btnLyricOffsetPlus = new GlassButton
+            {
+                Text = "+0.5s",
+                IsPill = true,
+                Location = new System.Drawing.Point(ctrlX + 110, 7),
+                Size = new System.Drawing.Size(54, 26),
+                Font = new System.Drawing.Font("Segoe UI", 6.9f, FontStyle.Bold)
+            };
+            _toolTip.SetToolTip(_btnLyricOffsetPlus, "Shift lyrics later by 0.5s");
+            _btnLyricOffsetPlus.Click += (s, e) => AdjustLyricOffset(500);
+
+            _btnLyricFontMinus = new GlassButton
+            {
+                Text = "A-",
+                IsPill = true,
+                Location = new System.Drawing.Point(ctrlX + 170, 7),
+                Size = new System.Drawing.Size(36, 26),
+                Font = new System.Drawing.Font("Segoe UI", 7.1f, FontStyle.Bold)
+            };
+            _btnLyricFontMinus.Click += (s, e) => AdjustLyricFont(-1);
+
+            _btnLyricFontPlus = new GlassButton
+            {
+                Text = "A+",
+                IsPill = true,
+                Location = new System.Drawing.Point(ctrlX + 210, 7),
+                Size = new System.Drawing.Size(36, 26),
+                Font = new System.Drawing.Font("Segoe UI", 7.1f, FontStyle.Bold)
+            };
+            _btnLyricFontPlus.Click += (s, e) => AdjustLyricFont(1);
+
+            _btnLyricAutoScroll = new GlassButton
+            {
+                Text = _autoScrollLyrics ? "FOLLOW" : "MANUAL",
+                IsPill = true,
+                IsActive = _autoScrollLyrics,
+                Location = new System.Drawing.Point(ctrlX + 252, 7),
+                Size = new System.Drawing.Size(80, 26),
+                Font = new System.Drawing.Font("Segoe UI", 6.8f, FontStyle.Bold)
+            };
+            _btnLyricAutoScroll.Click += (s, e) =>
+            {
+                _autoScrollLyrics = !_autoScrollLyrics;
+                UpdateLyricControlsUI();
+                SaveCurrentConfig();
+            };
+
             _lyricsHeaderCard.Controls.Add(_lblLyricsHeader);
+            _lyricsHeaderCard.Controls.Add(_btnLyricOffsetMinus);
+            _lyricsHeaderCard.Controls.Add(_btnLyricOffsetReset);
+            _lyricsHeaderCard.Controls.Add(_btnLyricOffsetPlus);
+            _lyricsHeaderCard.Controls.Add(_btnLyricFontMinus);
+            _lyricsHeaderCard.Controls.Add(_btnLyricFontPlus);
+            _lyricsHeaderCard.Controls.Add(_btnLyricAutoScroll);
 
             _lstLyrics = new DarkListBox
             {
-                Location = new System.Drawing.Point(0, 40),
-                Size = new System.Drawing.Size(contentW, contentH - 44),
-                ItemHeight = 42
+                Location = new System.Drawing.Point(0, 46),
+                Size = new System.Drawing.Size(contentW, contentH - 50),
+                ItemHeight = 44
             };
             _lstLyrics.Click += (s, e) =>
             {
-                if (_lstLyrics.SelectedIndex >= 0 && _lstLyrics.SelectedIndex < _lyrics.Count)
+                if (_lstLyrics.SelectedIndex >= 0 && _lyrics != null && _lstLyrics.SelectedIndex < _lyrics.Count)
                 {
-                    double targetSec = _lyrics[_lstLyrics.SelectedIndex].TimeSec;
+                    double targetSec = Math.Max(0, _lyrics[_lstLyrics.SelectedIndex].TimeSec - (_lyricOffsetMs / 1000.0));
                     _player.Seek((int)(targetSec * 1000));
                 }
             };
@@ -4357,17 +5384,19 @@ namespace Dexplay
                 RectangleF cardR = new RectangleF(e.Bounds.X + 2f, e.Bounds.Y + 2f, e.Bounds.Width - 6f, e.Bounds.Height - 4f);
                 if (isCurrent || isSelected)
                 {
-                    using (GraphicsPath cp = GlassGfx.CreateRoundRect(cardR, 8f))
-                    using (SolidBrush bgB = new SolidBrush(isCurrent ? GlassGfx.Blend(_surface, _accent, 0.16f) : GlassGfx.Blend(_bg, _surface, 0.75f)))
-                    using (System.Drawing.Pen borderP = new System.Drawing.Pen(isCurrent ? System.Drawing.Color.FromArgb(145, _accent) : System.Drawing.Color.FromArgb(40, 255, 255, 255), 1f))
+                    using (GraphicsPath cp = GlassGfx.CreateRoundRect(cardR, 9f))
+                    using (LinearGradientBrush bgB = new LinearGradientBrush(cardR,
+                        isCurrent ? GlassGfx.Blend(_surface, _accent, 0.22f) : GlassGfx.Blend(_bg, _surface, 0.72f),
+                        isCurrent ? GlassGfx.Blend(_surface, _secondaryAccent, 0.14f) : GlassGfx.Blend(_bg, _surface, 0.58f), 0f))
+                    using (System.Drawing.Pen borderP = new System.Drawing.Pen(isCurrent ? System.Drawing.Color.FromArgb(160, _accent) : System.Drawing.Color.FromArgb(40, 255, 255, 255), 1f))
                     {
                         e.Graphics.FillPath(bgB, cp);
                         e.Graphics.DrawPath(borderP, cp);
                     }
                     if (isCurrent)
                     {
-                        using (GraphicsPath barP = GlassGfx.CreateRoundRect(new RectangleF(cardR.X + 4f, cardR.Y + 7f, 3f, cardR.Height - 14f), 1.5f))
-                        using (SolidBrush barB = new SolidBrush(_accent))
+                        using (GraphicsPath barP = GlassGfx.CreateRoundRect(new RectangleF(cardR.X + 4f, cardR.Y + 7f, 3.2f, cardR.Height - 14f), 1.6f))
+                        using (LinearGradientBrush barB = new LinearGradientBrush(barP.GetBounds(), _accent, _secondaryAccent, 90f))
                         {
                             e.Graphics.FillPath(barB, barP);
                         }
@@ -4377,16 +5406,16 @@ namespace Dexplay
                 if (_lyrics != null && e.Index < _lyrics.Count)
                 {
                     LyricLine line = _lyrics[e.Index];
-                    int secVal = (int)line.TimeSec;
+                    int secVal = Math.Max(0, (int)line.TimeSec);
                     string timeStr = string.Format("{0}:{1:D2}", secVal / 60, secVal % 60);
                     TextRenderer.DrawText(e.Graphics, timeStr, _fontListTime,
-                        new Rectangle(e.Bounds.X + 14, e.Bounds.Y, 44, e.Bounds.Height),
-                        isCurrent ? _accent : System.Drawing.Color.FromArgb(115, 135, 165),
+                        new Rectangle(e.Bounds.X + 14, e.Bounds.Y, 46, e.Bounds.Height),
+                        isCurrent ? _accent : System.Drawing.Color.FromArgb(115, 138, 168),
                         TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
-                    Font lFont = isCurrent ? _fontListBold : _fontListRegular;
+                    Font lFont = isCurrent ? _fontListBold : _fontLyricRegular;
                     System.Drawing.Color lCol = isCurrent ? System.Drawing.Color.White : _textMuted;
-                    Rectangle textRect = new Rectangle(e.Bounds.X + 62, e.Bounds.Y, e.Bounds.Width - 70, e.Bounds.Height);
+                    Rectangle textRect = new Rectangle(e.Bounds.X + 64, e.Bounds.Y, e.Bounds.Width - 74, e.Bounds.Height);
                     TextRenderer.DrawText(e.Graphics, line.Text, lFont, textRect, lCol,
                         TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
                 }
@@ -4406,22 +5435,34 @@ namespace Dexplay
             _deckPanel.Controls.Add(p);
         }
 
-        // --- TAB 3: QUEUE VIEW & LOCAL FILE IMPORT ---
+        // --- TAB 3: QUEUE MANAGER (MOVE UP/DOWN, SHUFFLE, DEDUP, MULTI-IMPORT) ---
         private RectangleF GetQueueRemoveRect(Rectangle itemBounds)
         {
-            float cardRight = itemBounds.Right - 4f;
+            float cardRight = itemBounds.Right - 6f;
             float cardTop = itemBounds.Y + 2f;
             float cardH = itemBounds.Height - 4f;
-            return new RectangleF(cardRight - 30f, cardTop + (cardH - 22f) / 2f, 22f, 22f);
+            return new RectangleF(cardRight - 26f, cardTop + (cardH - 22f) / 2f, 22f, 22f);
+        }
+
+        private RectangleF GetQueueDownRect(Rectangle itemBounds)
+        {
+            RectangleF rm = GetQueueRemoveRect(itemBounds);
+            return new RectangleF(rm.X - 24f, rm.Y, 20f, 22f);
+        }
+
+        private RectangleF GetQueueUpRect(Rectangle itemBounds)
+        {
+            RectangleF dn = GetQueueDownRect(itemBounds);
+            return new RectangleF(dn.X - 22f, dn.Y, 20f, 22f);
         }
 
         private void BuildTabQueue()
         {
             int contentW = EXPANDED_W - 32;
-            int contentH = EXPANDED_H - COLLAPSED_H - 52;
+            int contentH = EXPANDED_H - COLLAPSED_H - 54;
             Panel p = new Panel
             {
-                Location = new System.Drawing.Point(16, 44),
+                Location = new System.Drawing.Point(16, 48),
                 Size = new System.Drawing.Size(contentW, contentH),
                 BackColor = System.Drawing.Color.Transparent,
                 Visible = false
@@ -4430,65 +5471,88 @@ namespace Dexplay
             _queueHeaderCard = new GlassCard
             {
                 Location = new System.Drawing.Point(0, 0),
-                Size = new System.Drawing.Size(contentW, 38),
-                CornerRadius = 10
+                Size = new System.Drawing.Size(contentW, 40),
+                CornerRadius = 11
             };
 
             _lblQueueHeader = new Label
             {
                 Location = new System.Drawing.Point(12, 0),
-                Size = new System.Drawing.Size(contentW - 230, 38),
-                Text = "QUEUE • Double-click to play",
+                Size = new System.Drawing.Size(contentW - 296, 40),
+                Text = "QUEUE (0) • 0:00",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _textMuted,
-                Font = new System.Drawing.Font("Segoe UI", 8.2f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 8.1f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleLeft,
                 AutoEllipsis = true,
                 UseMnemonic = false
             };
 
+            _btnQueueShuffle = new GlassButton
+            {
+                Text = "SHUFFLE",
+                IsPill = true,
+                Location = new System.Drawing.Point(contentW - 284, 7),
+                Size = new System.Drawing.Size(76, 26),
+                Font = new System.Drawing.Font("Segoe UI", 7.2f, FontStyle.Bold)
+            };
+            _toolTip.SetToolTip(_btnQueueShuffle, "Shuffle queue order");
+            _btnQueueShuffle.Click += (s, e) => ShuffleQueueOrder();
+
             _btnClearQueue = new GlassButton
             {
                 Text = "CLEAR",
                 IsPill = true,
-                Location = new System.Drawing.Point(contentW - 210, 6),
-                Size = new System.Drawing.Size(78, 26),
-                Font = new System.Drawing.Font("Segoe UI", 7.6f, FontStyle.Bold)
+                Location = new System.Drawing.Point(contentW - 202, 7),
+                Size = new System.Drawing.Size(70, 26),
+                Font = new System.Drawing.Font("Segoe UI", 7.2f, FontStyle.Bold)
             };
             _toolTip.SetToolTip(_btnClearQueue, "Clear playback queue");
             _btnClearQueue.Click += (s, e) => ClearQueue(false);
 
             _btnAddFile = new GlassButton
             {
-                Text = "+ LOCAL AUDIO",
+                Text = "+ ADD LOCAL",
                 IsPill = true,
-                Location = new System.Drawing.Point(contentW - 126, 6),
-                Size = new System.Drawing.Size(116, 26),
-                Font = new System.Drawing.Font("Segoe UI", 7.6f, FontStyle.Bold)
+                IsActive = true,
+                Location = new System.Drawing.Point(contentW - 134, 7),
+                Size = new System.Drawing.Size(124, 26),
+                Font = new System.Drawing.Font("Segoe UI", 7.2f, FontStyle.Bold)
             };
             _btnAddFile.Click += (s, e) =>
             {
                 using (OpenFileDialog ofd = new OpenFileDialog())
                 {
-                    ofd.Filter = "Audio Files (*.mp3;*.wav;*.flac;*.m4a)|*.mp3;*.wav;*.flac;*.m4a|All Files (*.*)|*.*";
-                    if (ofd.ShowDialog() == DialogResult.OK)
+                    ofd.Multiselect = true;
+                    ofd.Filter = "Audio Files (*.mp3;*.wav;*.flac;*.m4a;*.aac;*.ogg)|*.mp3;*.wav;*.flac;*.m4a;*.aac;*.ogg|All Files (*.*)|*.*";
+                    if (ofd.ShowDialog() == DialogResult.OK && ofd.FileNames.Length > 0)
                     {
-                        LoadLocalAudioFile(ofd.FileName);
+                        TrackItem first = null;
+                        foreach (string fn in ofd.FileNames)
+                        {
+                            TrackItem tr = CreateLocalTrackItem(fn);
+                            if (EnqueueUniqueTrack(tr, false) && first == null) first = tr;
+                        }
+                        if (first != null)
+                        {
+                            LoadTrack(first, true);
+                            SwitchTab(0);
+                        }
                     }
                 }
             };
             _queueHeaderCard.Controls.Add(_lblQueueHeader);
+            _queueHeaderCard.Controls.Add(_btnQueueShuffle);
             _queueHeaderCard.Controls.Add(_btnClearQueue);
             _queueHeaderCard.Controls.Add(_btnAddFile);
 
             _lstQueue = new DarkListBox
             {
-                Location = new System.Drawing.Point(0, 44),
-                Size = new System.Drawing.Size(contentW, contentH - 48),
-                ItemHeight = 54
+                Location = new System.Drawing.Point(0, 46),
+                Size = new System.Drawing.Size(contentW, contentH - 50),
+                ItemHeight = 56
             };
 
-            // Dark Glass Right-Click Context Menu for Queue Management
             ContextMenuStrip queueMenu = new ContextMenuStrip
             {
                 ShowImageMargin = false,
@@ -4498,7 +5562,10 @@ namespace Dexplay
                 Renderer = new DarkMenuRenderer(new DarkSelect { AccentColor = _accent })
             };
             ToolStripMenuItem miPlay = new ToolStripMenuItem("Play Track") { Height = 28 };
+            ToolStripMenuItem miMoveUp = new ToolStripMenuItem("Move Up") { Height = 28 };
+            ToolStripMenuItem miMoveDown = new ToolStripMenuItem("Move Down") { Height = 28 };
             ToolStripMenuItem miRemove = new ToolStripMenuItem("Remove from Queue") { Height = 28 };
+            ToolStripMenuItem miDedup = new ToolStripMenuItem("Remove Duplicates") { Height = 28 };
             ToolStripMenuItem miClearOthers = new ToolStripMenuItem("Clear Other Tracks") { Height = 28 };
             ToolStripMenuItem miClearAll = new ToolStripMenuItem("Clear Entire Queue") { Height = 28 };
             miPlay.Click += (s, e) =>
@@ -4509,42 +5576,44 @@ namespace Dexplay
                     SwitchTab(0);
                 }
             };
+            miMoveUp.Click += (s, e) => MoveQueueItem(_lstQueue.SelectedIndex, -1);
+            miMoveDown.Click += (s, e) => MoveQueueItem(_lstQueue.SelectedIndex, 1);
             miRemove.Click += (s, e) =>
             {
                 if (_lstQueue.SelectedIndex >= 0 && _lstQueue.SelectedIndex < _queue.Count)
-                {
                     RemoveQueueTrackAt(_lstQueue.SelectedIndex);
-                }
             };
+            miDedup.Click += (s, e) => DeduplicateQueue();
             miClearOthers.Click += (s, e) => ClearQueue(true);
             miClearAll.Click += (s, e) => ClearQueue(false);
-            queueMenu.Items.AddRange(new ToolStripItem[] { miPlay, miRemove, new ToolStripSeparator(), miClearOthers, miClearAll });
+            queueMenu.Items.AddRange(new ToolStripItem[] { miPlay, miMoveUp, miMoveDown, miRemove, new ToolStripSeparator(), miDedup, miClearOthers, miClearAll });
             _lstQueue.ContextMenuStrip = queueMenu;
 
             _lstQueue.MouseMove += (s, e) =>
             {
                 int idx = _lstQueue.IndexFromPoint(e.Location);
-                int nextHover = -1;
+                int nRm = -1, nUp = -1, nDn = -1;
                 if (idx >= 0 && idx < _queue.Count)
                 {
                     Rectangle r = _lstQueue.GetItemRectangle(idx);
-                    if (GetQueueRemoveRect(r).Contains(e.Location))
-                    {
-                        nextHover = idx;
-                    }
+                    if (GetQueueRemoveRect(r).Contains(e.Location)) nRm = idx;
+                    else if (GetQueueDownRect(r).Contains(e.Location)) nDn = idx;
+                    else if (GetQueueUpRect(r).Contains(e.Location)) nUp = idx;
                 }
-                if (nextHover != _queueHoverRemoveIdx)
+                if (nRm != _queueHoverRemoveIdx || nUp != _queueHoverUpIdx || nDn != _queueHoverDownIdx)
                 {
-                    _queueHoverRemoveIdx = nextHover;
-                    _lstQueue.Cursor = (nextHover >= 0) ? Cursors.Hand : Cursors.Default;
+                    _queueHoverRemoveIdx = nRm;
+                    _queueHoverUpIdx = nUp;
+                    _queueHoverDownIdx = nDn;
+                    _lstQueue.Cursor = (nRm >= 0 || nUp >= 0 || nDn >= 0) ? Cursors.Hand : Cursors.Default;
                     _lstQueue.Invalidate();
                 }
             };
             _lstQueue.MouseLeave += (s, e) =>
             {
-                if (_queueHoverRemoveIdx != -1)
+                if (_queueHoverRemoveIdx != -1 || _queueHoverUpIdx != -1 || _queueHoverDownIdx != -1)
                 {
-                    _queueHoverRemoveIdx = -1;
+                    _queueHoverRemoveIdx = -1; _queueHoverUpIdx = -1; _queueHoverDownIdx = -1;
                     _lstQueue.Cursor = Cursors.Default;
                     _lstQueue.Invalidate();
                 }
@@ -4558,11 +5627,9 @@ namespace Dexplay
                     if (e.Button == MouseButtons.Left)
                     {
                         Rectangle r = _lstQueue.GetItemRectangle(idx);
-                        if (GetQueueRemoveRect(r).Contains(e.Location))
-                        {
-                            RemoveQueueTrackAt(idx);
-                            return;
-                        }
+                        if (GetQueueRemoveRect(r).Contains(e.Location)) { RemoveQueueTrackAt(idx); return; }
+                        if (GetQueueUpRect(r).Contains(e.Location)) { MoveQueueItem(idx, -1); return; }
+                        if (GetQueueDownRect(r).Contains(e.Location)) { MoveQueueItem(idx, 1); return; }
                     }
                 }
             };
@@ -4585,7 +5652,7 @@ namespace Dexplay
                 {
                     Point pt = _lstQueue.PointToClient(Cursor.Position);
                     Rectangle r = _lstQueue.GetItemRectangle(_lstQueue.SelectedIndex);
-                    if (GetQueueRemoveRect(r).Contains(pt)) return;
+                    if (GetQueueRemoveRect(r).Contains(pt) || GetQueueUpRect(r).Contains(pt) || GetQueueDownRect(r).Contains(pt)) return;
                     LoadTrack(_queue[_lstQueue.SelectedIndex], true);
                     SwitchTab(0);
                 }
@@ -4603,18 +5670,18 @@ namespace Dexplay
 
                 RectangleF cardR = new RectangleF(e.Bounds.X + 2f, e.Bounds.Y + 2f, e.Bounds.Width - 6f, e.Bounds.Height - 4f);
                 bool isCurrent = (_queue != null && e.Index < _queue.Count && _currentTrack != null &&
-                                  _currentTrack.VideoId == _queue[e.Index].VideoId && _currentTrack.Title == _queue[e.Index].Title);
+                                  IsSameTrack(_currentTrack, _queue[e.Index]));
 
-                using (GraphicsPath cp = GlassGfx.CreateRoundRect(cardR, 9f))
+                using (GraphicsPath cp = GlassGfx.CreateRoundRect(cardR, 10f))
                 {
                     System.Drawing.Color fillCol = isCurrent
-                        ? GlassGfx.Blend(_surface, _accent, 0.14f)
-                        : (isSelected ? GlassGfx.Blend(_bg, _surface, 0.85f) : GlassGfx.Blend(_bg, _surface, 0.45f));
+                        ? GlassGfx.Blend(_surface, _accent, 0.16f)
+                        : (isSelected ? GlassGfx.Blend(_bg, _surface, 0.85f) : GlassGfx.Blend(_bg, _surface, 0.48f));
                     using (SolidBrush bgB = new SolidBrush(fillCol))
                     {
                         e.Graphics.FillPath(bgB, cp);
                     }
-                    using (System.Drawing.Pen borderP = new System.Drawing.Pen(isCurrent ? System.Drawing.Color.FromArgb(145, _accent) : (isSelected ? System.Drawing.Color.FromArgb(65, 255, 255, 255) : System.Drawing.Color.FromArgb(24, 255, 255, 255)), 1f))
+                    using (System.Drawing.Pen borderP = new System.Drawing.Pen(isCurrent ? System.Drawing.Color.FromArgb(155, _accent) : (isSelected ? System.Drawing.Color.FromArgb(65, 255, 255, 255) : System.Drawing.Color.FromArgb(24, 255, 255, 255)), 1f))
                     {
                         e.Graphics.DrawPath(borderP, cp);
                     }
@@ -4630,45 +5697,62 @@ namespace Dexplay
                         isCurrent ? _accent : _textMuted,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
-                    // Per-row Remove (×) button on right
+                    // Per-row Move Up / Move Down / Remove buttons on right
                     RectangleF rmRect = GetQueueRemoveRect(e.Bounds);
+                    RectangleF dnRect = GetQueueDownRect(e.Bounds);
+                    RectangleF upRect = GetQueueUpRect(e.Bounds);
                     bool rmHover = (_queueHoverRemoveIdx == e.Index);
-                    using (SolidBrush rmBg = new SolidBrush(rmHover ? System.Drawing.Color.FromArgb(68, 248, 113, 113) : System.Drawing.Color.FromArgb(22, 255, 255, 255)))
-                    using (System.Drawing.Pen rmRim = new System.Drawing.Pen(rmHover ? System.Drawing.Color.FromArgb(248, 113, 113) : System.Drawing.Color.FromArgb(42, 255, 255, 255), 1f))
+                    bool upHover = (_queueHoverUpIdx == e.Index);
+                    bool dnHover = (_queueHoverDownIdx == e.Index);
+
+                    using (System.Drawing.Pen upPen = new System.Drawing.Pen(upHover ? _accent : System.Drawing.Color.FromArgb(115, 140, 170), 1.5f))
+                    using (System.Drawing.Pen dnPen = new System.Drawing.Pen(dnHover ? _accent : System.Drawing.Color.FromArgb(115, 140, 170), 1.5f))
+                    {
+                        upPen.StartCap = LineCap.Round; upPen.EndCap = LineCap.Round;
+                        dnPen.StartCap = LineCap.Round; dnPen.EndCap = LineCap.Round;
+                        float ux = upRect.X + upRect.Width / 2f, uy = upRect.Y + upRect.Height / 2f;
+                        e.Graphics.DrawLine(upPen, ux - 3.5f, uy + 1.8f, ux, uy - 2.2f);
+                        e.Graphics.DrawLine(upPen, ux, uy - 2.2f, ux + 3.5f, uy + 1.8f);
+                        float dx = dnRect.X + dnRect.Width / 2f, dy = dnRect.Y + dnRect.Height / 2f;
+                        e.Graphics.DrawLine(dnPen, dx - 3.5f, dy - 1.8f, dx, dy + 2.2f);
+                        e.Graphics.DrawLine(dnPen, dx, dy + 2.2f, dx + 3.5f, dy - 1.8f);
+                    }
+
+                    using (SolidBrush rmBg = new SolidBrush(rmHover ? System.Drawing.Color.FromArgb(72, 248, 113, 113) : System.Drawing.Color.FromArgb(20, 255, 255, 255)))
+                    using (System.Drawing.Pen rmRim = new System.Drawing.Pen(rmHover ? System.Drawing.Color.FromArgb(248, 113, 113) : System.Drawing.Color.FromArgb(40, 255, 255, 255), 1f))
                     using (System.Drawing.Pen rmX = new System.Drawing.Pen(rmHover ? System.Drawing.Color.FromArgb(254, 202, 202) : _textMuted, 1.5f))
                     {
-                        rmX.StartCap = LineCap.Round;
-                        rmX.EndCap = LineCap.Round;
+                        rmX.StartCap = LineCap.Round; rmX.EndCap = LineCap.Round;
                         e.Graphics.FillEllipse(rmBg, rmRect);
                         e.Graphics.DrawEllipse(rmRim, rmRect);
-                        float cxm = rmRect.X + rmRect.Width / 2f;
-                        float cym = rmRect.Y + rmRect.Height / 2f;
+                        float cxm = rmRect.X + rmRect.Width / 2f, cym = rmRect.Y + rmRect.Height / 2f;
                         e.Graphics.DrawLine(rmX, cxm - 3.2f, cym - 3.2f, cxm + 3.2f, cym + 3.2f);
                         e.Graphics.DrawLine(rmX, cxm + 3.2f, cym - 3.2f, cxm - 3.2f, cym + 3.2f);
                     }
 
-                    int rightBadgeW = 34;
+                    int rightBound = (int)upRect.Left - 8;
                     if (isCurrent)
                     {
-                        RectangleF nowR = new RectangleF(rmRect.X - 48f, cardR.Y + (cardR.Height - 18f) / 2f, 42f, 18f);
+                        RectangleF nowR = new RectangleF(upRect.Left - 46f, cardR.Y + (cardR.Height - 18f) / 2f, 40f, 18f);
                         using (GraphicsPath np = GlassGfx.CreateRoundRect(nowR, 6f))
-                        using (SolidBrush nb = new SolidBrush(System.Drawing.Color.FromArgb(38, _accent)))
+                        using (LinearGradientBrush nb = new LinearGradientBrush(nowR, System.Drawing.Color.FromArgb(48, _accent), System.Drawing.Color.FromArgb(38, _secondaryAccent), 0f))
                         {
                             e.Graphics.FillPath(nb, np);
                         }
                         TextRenderer.DrawText(e.Graphics, "NOW", _fontBadge, Rectangle.Round(nowR), _accent,
                             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-                        rightBadgeW = 86;
+                        rightBound = (int)nowR.Left - 8;
                     }
 
                     int tx = (int)cardR.X + 36;
-                    int tw = (int)cardR.Right - tx - rightBadgeW - 6;
+                    int tw = Math.Max(40, rightBound - tx);
+                    string durStr = item.DurationMs > 0 ? ("  •  " + FormatTime(item.DurationMs)) : "";
                     TextRenderer.DrawText(e.Graphics, item.Title, _fontListRegular,
-                        new Rectangle(tx, (int)cardR.Y + 4, tw, 24),
+                        new Rectangle(tx, (int)cardR.Y + 5, tw, 24),
                         isCurrent ? _accent : System.Drawing.Color.White,
                         TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-                    TextRenderer.DrawText(e.Graphics, item.Artist + " • " + (item.Source == "LOCAL" ? "Local Audio" : "YT Music"), _fontListSub,
-                        new Rectangle(tx, (int)cardR.Y + 26, tw, 20),
+                    TextRenderer.DrawText(e.Graphics, item.Artist + " • " + (item.Source == "LOCAL" ? "Local" : "YT Music") + durStr, _fontListSub,
+                        new Rectangle(tx, (int)cardR.Y + 27, tw, 20),
                         _textMuted,
                         TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
                 }
@@ -4692,10 +5776,10 @@ namespace Dexplay
         private void BuildTabMashup()
         {
             int contentW = EXPANDED_W - 32;
-            int contentH = EXPANDED_H - COLLAPSED_H - 52;
+            int contentH = EXPANDED_H - COLLAPSED_H - 54;
             Panel p = new Panel
             {
-                Location = new System.Drawing.Point(16, 44),
+                Location = new System.Drawing.Point(16, 48),
                 Size = new System.Drawing.Size(contentW, contentH),
                 BackColor = System.Drawing.Color.Transparent,
                 Visible = false
@@ -4714,19 +5798,19 @@ namespace Dexplay
                 Text = "BEAT SYNC",
                 IsPill = true,
                 Location = new System.Drawing.Point(8, 7),
-                Size = new System.Drawing.Size(90, 26),
-                Font = new System.Drawing.Font("Segoe UI", 7.4f, FontStyle.Bold)
+                Size = new System.Drawing.Size(96, 26),
+                Font = new System.Drawing.Font("Segoe UI", 7.1f, FontStyle.Bold)
             };
             _toolTip.SetToolTip(_btnMashSync, "Lock Deck B tempo to Deck A BPM");
             _btnMashSync.Click += (s, e) => SyncMashupBpm();
 
             _btnMashCurve = new GlassButton
             {
-                Text = "CURVE: EQ PWR",
+                Text = "EQ PWR",
                 IsPill = true,
-                Location = new System.Drawing.Point(104, 7),
-                Size = new System.Drawing.Size(112, 26),
-                Font = new System.Drawing.Font("Segoe UI", 7.2f, FontStyle.Bold)
+                Location = new System.Drawing.Point(110, 7),
+                Size = new System.Drawing.Size(102, 26),
+                Font = new System.Drawing.Font("Segoe UI", 7.0f, FontStyle.Bold)
             };
             _toolTip.SetToolTip(_btnMashCurve, "Cycle Crossfader Law: Equal Power / S-Curve / Hard Cut");
             _btnMashCurve.Click += (s, e) => CycleMashupCurve();
@@ -4736,9 +5820,9 @@ namespace Dexplay
                 Text = "DUCK: ON",
                 IsPill = true,
                 IsActive = true,
-                Location = new System.Drawing.Point(222, 7),
-                Size = new System.Drawing.Size(80, 26),
-                Font = new System.Drawing.Font("Segoe UI", 7.2f, FontStyle.Bold)
+                Location = new System.Drawing.Point(218, 7),
+                Size = new System.Drawing.Size(96, 26),
+                Font = new System.Drawing.Font("Segoe UI", 7.0f, FontStyle.Bold)
             };
             _toolTip.SetToolTip(_btnMashDuck, "Smart sidechain ducking when both decks blend");
             _btnMashDuck.Click += (s, e) =>
@@ -4752,12 +5836,12 @@ namespace Dexplay
 
             _lblMashStatus = new Label
             {
-                Location = new System.Drawing.Point(308, 0),
-                Size = new System.Drawing.Size(contentW - 422, 40),
+                Location = new System.Drawing.Point(320, 0),
+                Size = new System.Drawing.Size(contentW - 448, 40),
                 Text = "DUAL-DECK ENGINE",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _textMuted,
-                Font = new System.Drawing.Font("Segoe UI", 7.4f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 7.2f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleCenter,
                 AutoEllipsis = true,
                 UseMnemonic = false
@@ -4765,12 +5849,12 @@ namespace Dexplay
 
             _btnMashExport = new GlassButton
             {
-                Text = "EXPORT .WAV",
+                Text = "EXPORT WAV",
                 IsPill = true,
                 IsActive = true,
-                Location = new System.Drawing.Point(contentW - 108, 7),
-                Size = new System.Drawing.Size(100, 26),
-                Font = new System.Drawing.Font("Segoe UI", 7.3f, FontStyle.Bold)
+                Location = new System.Drawing.Point(contentW - 122, 7),
+                Size = new System.Drawing.Size(114, 26),
+                Font = new System.Drawing.Font("Segoe UI", 7.1f, FontStyle.Bold)
             };
             _toolTip.SetToolTip(_btnMashExport, "Render & export studio 44.1kHz stereo mashup .WAV");
             _btnMashExport.Click += (s, e) => ExportMashupWav();
@@ -4782,53 +5866,53 @@ namespace Dexplay
             _mashTopCard.Controls.Add(_btnMashExport);
             p.Controls.Add(_mashTopCard);
 
-            // 2. DUAL DECK CARDS (SIDE BY SIDE)
-            int deckW = (contentW - 8) / 2; // 280px each
-            int deckH = 262;
-            _mashCardA = BuildSingleMashupDeckCard(true, 0, 46, deckW, deckH);
-            _mashCardB = BuildSingleMashupDeckCard(false, deckW + 8, 46, deckW, deckH);
+            // 2. DUAL DECK CARDS (SIDE BY SIDE — SPACIOUS 660x590 LAYOUT)
+            int deckW = (contentW - 10) / 2;
+            int deckH = 294;
+            _mashCardA = BuildSingleMashupDeckCard(true, 0, 48, deckW, deckH);
+            _mashCardB = BuildSingleMashupDeckCard(false, deckW + 10, 48, deckW, deckH);
             p.Controls.Add(_mashCardA);
             p.Controls.Add(_mashCardB);
 
             // 3. BOTTOM PRO CROSSFADER & AUTO-BLEND CONSOLE
             _mashMixerCard = new GlassCard
             {
-                Location = new System.Drawing.Point(0, 314),
-                Size = new System.Drawing.Size(contentW, contentH - 318),
-                CornerRadius = 13
+                Location = new System.Drawing.Point(0, 350),
+                Size = new System.Drawing.Size(contentW, contentH - 354),
+                CornerRadius = 14
             };
 
             Label lblDeckAL = new Label
             {
                 Location = new System.Drawing.Point(14, 10),
-                Size = new System.Drawing.Size(60, 18),
+                Size = new System.Drawing.Size(82, 18),
                 Text = "DECK A",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _accent,
-                Font = new System.Drawing.Font("Segoe UI", 8f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 7.8f, FontStyle.Bold),
                 UseMnemonic = false
             };
 
             _lblMashMixRatio = new Label
             {
-                Location = new System.Drawing.Point(80, 10),
-                Size = new System.Drawing.Size(contentW - 160, 18),
+                Location = new System.Drawing.Point(96, 10),
+                Size = new System.Drawing.Size(contentW - 192, 18),
                 Text = "CROSSFADER • 50% A / 50% B (CENTER BLEND)",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = System.Drawing.Color.White,
-                Font = new System.Drawing.Font("Segoe UI", 8f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 7.6f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleCenter,
                 UseMnemonic = false
             };
 
             Label lblDeckBR = new Label
             {
-                Location = new System.Drawing.Point(contentW - 74, 10),
-                Size = new System.Drawing.Size(60, 18),
+                Location = new System.Drawing.Point(contentW - 96, 10),
+                Size = new System.Drawing.Size(82, 18),
                 Text = "DECK B",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _secondaryAccent,
-                Font = new System.Drawing.Font("Segoe UI", 8f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 7.8f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleRight,
                 UseMnemonic = false
             };
@@ -4851,10 +5935,10 @@ namespace Dexplay
                 UpdateMashupMix();
             };
 
-            int botY = 68;
-            int btnGap = 8;
-            int wDur = 92;
-            int wBlend = 136;
+            int botY = 74;
+            int btnGap = 10;
+            int wDur = 104;
+            int wBlend = 160;
             int wStop = contentW - 28 - wDur - wBlend * 2 - btnGap * 3;
 
             _btnMashDur = new GlassButton
@@ -4935,22 +6019,22 @@ namespace Dexplay
             Label lblDeckHdr = new Label
             {
                 Location = new System.Drawing.Point(12, 10),
-                Size = new System.Drawing.Size(64, 20),
+                Size = new System.Drawing.Size(80, 20),
                 Text = isDeckA ? "DECK A" : "DECK B",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = isDeckA ? _accent : _secondaryAccent,
-                Font = new System.Drawing.Font("Segoe UI", 8.5f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 8.2f, FontStyle.Bold),
                 UseMnemonic = false
             };
 
             Label lblBpm = new Label
             {
-                Location = new System.Drawing.Point(78, 10),
-                Size = new System.Drawing.Size(w - 154, 20),
+                Location = new System.Drawing.Point(92, 10),
+                Size = new System.Drawing.Size(w - 168, 20),
                 Text = "NO TRACK LOADED",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = System.Drawing.Color.White,
-                Font = new System.Drawing.Font("Consolas", 8f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Consolas", 7.6f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleCenter,
                 UseMnemonic = false
             };
@@ -4996,7 +6080,7 @@ namespace Dexplay
             MashupWaveformView wave = new MashupWaveformView
             {
                 Location = new System.Drawing.Point(10, 72),
-                Size = new System.Drawing.Size(w - 20, 72),
+                Size = new System.Drawing.Size(w - 20, 96),
                 AccentColor = isDeckA ? _accent : _secondaryAccent,
                 SecondaryColor = _secondaryAccent
             };
@@ -5018,8 +6102,8 @@ namespace Dexplay
             {
                 Text = "PLAY",
                 IsPill = true,
-                Location = new System.Drawing.Point(10, 154),
-                Size = new System.Drawing.Size(80, 30),
+                Location = new System.Drawing.Point(10, 178),
+                Size = new System.Drawing.Size(84, 30),
                 Font = new System.Drawing.Font("Segoe UI", 7.8f, FontStyle.Bold)
             };
             btnPlay.Click += (s, e) => ToggleMashupPlay(isDeckA);
@@ -5028,8 +6112,8 @@ namespace Dexplay
             {
                 Text = "CUE DROP",
                 IsPill = true,
-                Location = new System.Drawing.Point(96, 154),
-                Size = new System.Drawing.Size(92, 30),
+                Location = new System.Drawing.Point(100, 178),
+                Size = new System.Drawing.Size(96, 30),
                 Font = new System.Drawing.Font("Segoe UI", 7.4f, FontStyle.Bold)
             };
             _toolTip.SetToolTip(btnCue, "Jump directly to detected Drop Cue point");
@@ -5039,8 +6123,8 @@ namespace Dexplay
             {
                 Text = "PAN: C",
                 IsPill = true,
-                Location = new System.Drawing.Point(w - 78, 154),
-                Size = new System.Drawing.Size(68, 30),
+                Location = new System.Drawing.Point(w - 82, 178),
+                Size = new System.Drawing.Size(72, 30),
                 Font = new System.Drawing.Font("Segoe UI", 7.4f, FontStyle.Bold)
             };
             _toolTip.SetToolTip(btnPan, "Cycle Stereo Pan: Center / Left / Right");
@@ -5048,7 +6132,7 @@ namespace Dexplay
 
             Label lblGain = new Label
             {
-                Location = new System.Drawing.Point(10, 196),
+                Location = new System.Drawing.Point(10, 222),
                 Size = new System.Drawing.Size(44, 22),
                 Text = "GAIN",
                 BackColor = System.Drawing.Color.Transparent,
@@ -5060,7 +6144,7 @@ namespace Dexplay
 
             DarkSlider slTrim = new DarkSlider
             {
-                Location = new System.Drawing.Point(54, 196),
+                Location = new System.Drawing.Point(54, 222),
                 Size = new System.Drawing.Size(w - 66, 22),
                 Minimum = 0,
                 Maximum = 120,
@@ -5077,12 +6161,12 @@ namespace Dexplay
 
             Label lblTime = new Label
             {
-                Location = new System.Drawing.Point(10, 226),
-                Size = new System.Drawing.Size(w - 20, 22),
+                Location = new System.Drawing.Point(10, 254),
+                Size = new System.Drawing.Size(w - 20, 24),
                 Text = "0:00 / 0:00  •  DROP @ --:--",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _textMuted,
-                Font = new System.Drawing.Font("Consolas", 7.8f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Consolas", 8f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleCenter,
                 UseMnemonic = false
             };
@@ -5544,57 +6628,84 @@ namespace Dexplay
         private void BuildTabEqualizer()
         {
             int contentW = EXPANDED_W - 32;
-            int contentH = EXPANDED_H - COLLAPSED_H - 52;
+            int contentH = EXPANDED_H - COLLAPSED_H - 54;
             Panel p = new Panel
             {
-                Location = new System.Drawing.Point(16, 44),
+                Location = new System.Drawing.Point(16, 48),
                 Size = new System.Drawing.Size(contentW, contentH),
                 BackColor = System.Drawing.Color.Transparent,
                 Visible = false
             };
 
-            // 1. TOP CARD: THEME PALETTE & GLASS CLARITY
+            // 1. TOP CARD: THEME GALLERY SWATCHES, BRAND BADGE & GLASS CLARITY
             _cardTheme = new GlassCard
             {
                 Location = new System.Drawing.Point(0, 0),
-                Size = new System.Drawing.Size(contentW, 96),
-                CornerRadius = 13
+                Size = new System.Drawing.Size(contentW, 122),
+                CornerRadius = 14
+            };
+
+            BrandLogoControl studioLogo = new BrandLogoControl
+            {
+                Location = new System.Drawing.Point(14, 10),
+                Size = new System.Drawing.Size(28, 28),
+                ShowPulseRing = false
             };
 
             _lblSkinTitle = new Label
             {
-                Location = new System.Drawing.Point(14, 10),
-                Size = new System.Drawing.Size(contentW - 28, 16),
-                Text = "CRYSTAL THEME & GLASS CLARITY",
+                Location = new System.Drawing.Point(48, 8),
+                Size = new System.Drawing.Size(340, 19),
+                Text = "DEXPLAY 3.0 • THEME STUDIO",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _accent,
-                Font = new System.Drawing.Font("Segoe UI", 7.8f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 7.6f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleLeft,
+                UseMnemonic = false
+            };
+
+            Label lblBrandSub = new Label
+            {
+                Location = new System.Drawing.Point(48, 25),
+                Size = new System.Drawing.Size(340, 16),
+                Text = "Native Win32 • Zero Web Overhead",
+                BackColor = System.Drawing.Color.Transparent,
+                ForeColor = _textMuted,
+                Font = new System.Drawing.Font("Segoe UI", 6.9f),
+                TextAlign = ContentAlignment.MiddleLeft,
                 UseMnemonic = false
             };
 
             _cmbSkinSelector = new DarkSelect
             {
-                Location = new System.Drawing.Point(14, 30),
-                Size = new System.Drawing.Size(contentW - 28, 30),
-                Font = new System.Drawing.Font("Segoe UI", 8.8f),
+                Location = new System.Drawing.Point(contentW - 220, 10),
+                Size = new System.Drawing.Size(206, 26),
+                Font = new System.Drawing.Font("Segoe UI", 7.8f),
                 AccentColor = _accent
             };
             foreach (var sk in _skins)
             {
-                _cmbSkinSelector.AddItem(string.Format("{0} — {1}", sk.Name, sk.Tagline), sk.Accent);
+                _cmbSkinSelector.AddItem(sk.Name, sk.Accent);
             }
             _cmbSkinSelector.SetSelectedIndexSilent(_currentSkinIndex);
             _cmbSkinSelector.SelectedIndexChanged += (s, e) =>
             {
-                if (_cmbSkinSelector.SelectedIndex >= 0)
-                {
-                    ApplySkin(_cmbSkinSelector.SelectedIndex);
-                }
+                if (_cmbSkinSelector.SelectedIndex >= 0) ApplySkin(_cmbSkinSelector.SelectedIndex);
             };
 
-            string[] clarityNames = { "GLASS: CRYSTAL (86%)", "GLASS: FROSTED (93%)", "GLASS: SOLID (100%)" };
-            int clarW = (contentW - 40) / 3;
-            for (int i = 0; i < 3; i++)
+            _themeSwatchBar = new ThemeSwatchBar
+            {
+                Location = new System.Drawing.Point(14, 44),
+                Size = new System.Drawing.Size(contentW - 28, 40),
+                Skins = _skins,
+                SelectedIndex = _currentSkinIndex
+            };
+            _themeSwatchBar.SkinSelected += (idx) => ApplySkin(idx);
+
+            string[] clarityNames = { "GLASS 84%", "FROSTED 92%", "SATIN 97%", "SOLID 100%" };
+            int clarGap = 6;
+            int clarW = (contentW - 28 - clarGap * 3) / 4;
+            for (int i = 0; i < 4; i++)
             {
                 int clarIdx = i;
                 GlassButton cb = new GlassButton
@@ -5602,56 +6713,54 @@ namespace Dexplay
                     Text = clarityNames[i],
                     IsPill = true,
                     IsActive = (_glassClarity == i),
-                    Location = new System.Drawing.Point(14 + i * (clarW + 6), 65),
+                    Location = new System.Drawing.Point(14 + i * (clarW + clarGap), 91),
                     Size = new System.Drawing.Size(clarW, 23),
-                    Font = new System.Drawing.Font("Segoe UI", 7.2f, FontStyle.Bold)
+                    Font = new System.Drawing.Font("Segoe UI", 7.1f, FontStyle.Bold)
                 };
                 cb.Click += (s, e) => ApplyGlassClarity(clarIdx);
                 _clarityButtons[i] = cb;
                 _cardTheme.Controls.Add(cb);
             }
 
+            _cardTheme.Controls.Add(studioLogo);
             _cardTheme.Controls.Add(_lblSkinTitle);
+            _cardTheme.Controls.Add(lblBrandSub);
             _cardTheme.Controls.Add(_cmbSkinSelector);
+            _cardTheme.Controls.Add(_themeSwatchBar);
             p.Controls.Add(_cardTheme);
 
-            // 2. MIDDLE CARD: 5-BAND GRAPHIC EQUALIZER
+            // 2. MIDDLE CARD: LIVE EQ FREQUENCY CURVE + 5-BAND GRAPHIC EQ
             _cardEq = new GlassCard
             {
-                Location = new System.Drawing.Point(0, 106),
+                Location = new System.Drawing.Point(0, 130),
                 Size = new System.Drawing.Size(contentW, 224),
-                CornerRadius = 13
+                CornerRadius = 14
             };
 
             _lblEqTitle = new Label
             {
-                Location = new System.Drawing.Point(14, 14),
-                Size = new System.Drawing.Size(96, 22),
+                Location = new System.Drawing.Point(14, 12),
+                Size = new System.Drawing.Size(112, 22),
                 Text = "GRAPHIC EQ",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _accent,
-                Font = new System.Drawing.Font("Segoe UI", 8.2f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 7.8f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleLeft,
                 UseMnemonic = false
             };
 
             _cmbEqPreset = new DarkSelect
             {
-                Location = new System.Drawing.Point(116, 10),
-                Size = new System.Drawing.Size(232, 28),
-                Font = new System.Drawing.Font("Segoe UI", 8.5f),
+                Location = new System.Drawing.Point(130, 9),
+                Size = new System.Drawing.Size(268, 27),
+                Font = new System.Drawing.Font("Segoe UI", 8.2f),
                 AccentColor = _accent
             };
-            foreach (var preset in _eqPresets)
-            {
-                _cmbEqPreset.AddItem(preset.Name);
-            }
+            foreach (var preset in _eqPresets) _cmbEqPreset.AddItem(preset.Name);
             _cmbEqPreset.SetSelectedIndexSilent(_eqPresetIndex);
             _cmbEqPreset.SelectedIndexChanged += (s, e) =>
             {
-                if (_cmbEqPreset.SelectedIndex >= 0 && !_isInternalEqUpdate)
-                {
-                    ApplyEqualizerPreset(_cmbEqPreset.SelectedIndex);
-                }
+                if (_cmbEqPreset.SelectedIndex >= 0 && !_isInternalEqUpdate) ApplyEqualizerPreset(_cmbEqPreset.SelectedIndex);
             };
 
             _btnEqBypass = new GlassButton
@@ -5659,9 +6768,9 @@ namespace Dexplay
                 Text = _eqActive ? "EQ: ON" : "EQ: BYPASS",
                 IsPill = true,
                 IsActive = _eqActive,
-                Location = new System.Drawing.Point(358, 10),
-                Size = new System.Drawing.Size(102, 28),
-                Font = new System.Drawing.Font("Segoe UI", 7.8f, FontStyle.Bold)
+                Location = new System.Drawing.Point(contentW - 196, 9),
+                Size = new System.Drawing.Size(96, 27),
+                Font = new System.Drawing.Font("Segoe UI", 7.6f, FontStyle.Bold)
             };
             _btnEqBypass.Click += (s, e) => ToggleEqualizerBypass();
 
@@ -5669,21 +6778,33 @@ namespace Dexplay
             {
                 Text = "RESET",
                 IsPill = true,
-                Location = new System.Drawing.Point(468, 10),
-                Size = new System.Drawing.Size(86, 28),
-                Font = new System.Drawing.Font("Segoe UI", 7.8f, FontStyle.Bold)
+                Location = new System.Drawing.Point(contentW - 94, 9),
+                Size = new System.Drawing.Size(80, 27),
+                Font = new System.Drawing.Font("Segoe UI", 7.6f, FontStyle.Bold)
             };
             _btnEqReset.Click += (s, e) => ResetEqualizer();
+
+            _eqCurveView = new EqCurveView
+            {
+                Location = new System.Drawing.Point(14, 42),
+                Size = new System.Drawing.Size(contentW - 28, 44),
+                Bands = _eqBands,
+                IsActive = _eqActive,
+                BassBoost = _bassBoostActive,
+                AccentColor = _accent,
+                SecondaryColor = _secondaryAccent
+            };
 
             _cardEq.Controls.Add(_lblEqTitle);
             _cardEq.Controls.Add(_cmbEqPreset);
             _cardEq.Controls.Add(_btnEqBypass);
             _cardEq.Controls.Add(_btnEqReset);
+            _cardEq.Controls.Add(_eqCurveView);
 
             string[] bandLabels = { "60 Hz", "250 Hz", "1 kHz", "4 kHz", "12 kHz" };
-            string[] bandDescs = { "Sub-Bass", "Bass", "Mid", "Presence", "Treble" };
-            int faderStartY = 50;
-            int faderRowH = 34;
+            string[] bandDescs = { "Sub", "Bass", "Mid", "Pres", "Air" };
+            int faderStartY = 92;
+            int faderRowH = 25;
 
             for (int i = 0; i < 5; i++)
             {
@@ -5692,19 +6813,19 @@ namespace Dexplay
 
                 Label lblBand = new Label
                 {
-                    Location = new System.Drawing.Point(14, yPos + 2),
-                    Size = new System.Drawing.Size(124, 20),
-                    Text = string.Format("{0} ({1})", bandLabels[i], bandDescs[i]),
+                    Location = new System.Drawing.Point(14, yPos + 1),
+                    Size = new System.Drawing.Size(142, 20),
+                    Text = string.Format("{0,-6} {1}", bandLabels[i], bandDescs[i]),
                     BackColor = System.Drawing.Color.Transparent,
                     ForeColor = _textMuted,
-                    Font = new System.Drawing.Font("Consolas", 8.2f, FontStyle.Bold),
+                    Font = new System.Drawing.Font("Consolas", 7.8f, FontStyle.Bold),
                     UseMnemonic = false
                 };
 
                 DarkSlider slider = new DarkSlider
                 {
-                    Location = new System.Drawing.Point(144, yPos),
-                    Size = new System.Drawing.Size(contentW - 216, 22),
+                    Location = new System.Drawing.Point(158, yPos),
+                    Size = new System.Drawing.Size(contentW - 228, 22),
                     Minimum = -12,
                     Maximum = 12,
                     Value = _eqBands[i],
@@ -5715,12 +6836,12 @@ namespace Dexplay
 
                 Label lblVal = new Label
                 {
-                    Location = new System.Drawing.Point(contentW - 68, yPos + 2),
+                    Location = new System.Drawing.Point(contentW - 68, yPos + 1),
                     Size = new System.Drawing.Size(54, 20),
                     Text = FormatDb(_eqBands[i]),
                     BackColor = System.Drawing.Color.Transparent,
                     ForeColor = _eqBands[i] == 0 ? _textMuted : _accent,
-                    Font = new System.Drawing.Font("Consolas", 8.5f, FontStyle.Bold),
+                    Font = new System.Drawing.Font("Consolas", 8.2f, FontStyle.Bold),
                     TextAlign = ContentAlignment.MiddleRight,
                     UseMnemonic = false
                 };
@@ -5751,77 +6872,108 @@ namespace Dexplay
             }
             p.Controls.Add(_cardEq);
 
-            // 3. BOTTOM CARD: ACOUSTICS, AUTOMATION & PLAYBACK TEMPO
+            // 3. BOTTOM CARD: ACOUSTICS, AUTOMATION, SLEEP TIMER & TEMPO CHIPS
             _cardEnhance = new GlassCard
             {
-                Location = new System.Drawing.Point(0, 340),
-                Size = new System.Drawing.Size(contentW, contentH - 344),
-                CornerRadius = 13
+                Location = new System.Drawing.Point(0, 362),
+                Size = new System.Drawing.Size(contentW, contentH - 366),
+                CornerRadius = 14
             };
 
             _lblEnhanceTitle = new Label
             {
-                Location = new System.Drawing.Point(14, 12),
-                Size = new System.Drawing.Size(260, 16),
-                Text = "ACOUSTIC BOOST & AUTOMATION",
+                Location = new System.Drawing.Point(14, 10),
+                Size = new System.Drawing.Size(320, 18),
+                Text = "ACOUSTICS & SYSTEM",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _accent,
-                Font = new System.Drawing.Font("Segoe UI", 7.8f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 7.4f, FontStyle.Bold),
                 UseMnemonic = false
             };
 
             _btnBassBoost = new GlassButton
             {
-                Text = _bassBoostActive ? "BASS: +6 dB" : "BASS: OFF",
+                Text = _bassBoostActive ? "BASS +6dB" : "BASS OFF",
                 IsPill = true,
                 IsActive = _bassBoostActive,
-                Location = new System.Drawing.Point(14, 38),
-                Size = new System.Drawing.Size(96, 34),
-                Font = new System.Drawing.Font("Segoe UI", 7.6f, FontStyle.Bold)
+                Location = new System.Drawing.Point(14, 32),
+                Size = new System.Drawing.Size(102, 28),
+                Font = new System.Drawing.Font("Segoe UI", 7.0f, FontStyle.Bold)
             };
             _btnBassBoost.Click += (s, e) => ToggleBassBoost();
 
             _btnAutoNext = new GlassButton
             {
-                Text = _autoNext ? "AUTO-NEXT: ON" : "AUTO-NEXT: OFF",
+                Text = "AUTO-NEXT",
                 IsPill = true,
                 IsActive = _autoNext,
-                Location = new System.Drawing.Point(116, 38),
-                Size = new System.Drawing.Size(110, 34),
-                Font = new System.Drawing.Font("Segoe UI", 7.6f, FontStyle.Bold)
+                Location = new System.Drawing.Point(122, 32),
+                Size = new System.Drawing.Size(102, 28),
+                Font = new System.Drawing.Font("Segoe UI", 7.0f, FontStyle.Bold)
             };
             _btnAutoNext.Click += (s, e) => ToggleAutoNext();
 
             bool autoStartOn = IsAutoStartEnabled();
             _btnAutoStart = new GlassButton
             {
-                Text = autoStartOn ? "AUTOSTART: ON" : "AUTOSTART: OFF",
+                Text = "AUTOSTART",
                 IsPill = true,
                 IsActive = autoStartOn,
-                Location = new System.Drawing.Point(232, 38),
-                Size = new System.Drawing.Size(112, 34),
-                Font = new System.Drawing.Font("Segoe UI", 7.6f, FontStyle.Bold)
+                Location = new System.Drawing.Point(230, 32),
+                Size = new System.Drawing.Size(104, 28),
+                Font = new System.Drawing.Font("Segoe UI", 7.0f, FontStyle.Bold)
             };
             _btnAutoStart.Click += (s, e) => ToggleAutoStart();
 
-            int tempoX = 358;
+            _btnSleepTimer = new GlassButton
+            {
+                Text = "SLEEP: OFF",
+                IsPill = true,
+                Location = new System.Drawing.Point(14, 66),
+                Size = new System.Drawing.Size(116, 26),
+                Font = new System.Drawing.Font("Segoe UI", 7.0f, FontStyle.Bold)
+            };
+            _btnSleepTimer.Click += (s, e) => CycleSleepTimer();
+
+            _btnResetPos = new GlassButton
+            {
+                Text = "CENTER",
+                IsPill = true,
+                Location = new System.Drawing.Point(136, 66),
+                Size = new System.Drawing.Size(92, 26),
+                Font = new System.Drawing.Font("Segoe UI", 7.0f, FontStyle.Bold)
+            };
+            _btnResetPos.Click += (s, e) => ResetWindowPosition();
+
+            _lblSleepStatus = new Label
+            {
+                Location = new System.Drawing.Point(236, 69),
+                Size = new System.Drawing.Size(90, 20),
+                Text = "",
+                BackColor = System.Drawing.Color.Transparent,
+                ForeColor = _secondaryAccent,
+                Font = new System.Drawing.Font("Consolas", 7.4f, FontStyle.Bold),
+                UseMnemonic = false
+            };
+
+            int tempoX = 352;
             int tempoW = contentW - tempoX - 14;
 
             _lblTempoTitle = new Label
             {
-                Location = new System.Drawing.Point(tempoX, 12),
-                Size = new System.Drawing.Size(tempoW, 16),
+                Location = new System.Drawing.Point(tempoX, 10),
+                Size = new System.Drawing.Size(tempoW, 18),
                 Text = "PLAYBACK TEMPO",
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _accent,
-                Font = new System.Drawing.Font("Segoe UI", 7.8f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Segoe UI", 7.4f, FontStyle.Bold),
                 UseMnemonic = false
             };
 
             _sliderTempo = new DarkSlider
             {
-                Location = new System.Drawing.Point(tempoX, 44),
-                Size = new System.Drawing.Size(tempoW - 92, 22),
+                Location = new System.Drawing.Point(tempoX, 34),
+                Size = new System.Drawing.Size(tempoW - 108, 22),
                 Minimum = 50,
                 Maximum = 150,
                 Value = (int)(_tempoSpeed * 100),
@@ -5831,12 +6983,12 @@ namespace Dexplay
 
             _lblTempoVal = new Label
             {
-                Location = new System.Drawing.Point(tempoX + tempoW - 88, 44),
-                Size = new System.Drawing.Size(42, 22),
+                Location = new System.Drawing.Point(tempoX + tempoW - 104, 34),
+                Size = new System.Drawing.Size(54, 22),
                 Text = string.Format("{0}%", (int)(_tempoSpeed * 100)),
                 BackColor = System.Drawing.Color.Transparent,
                 ForeColor = _tempoSpeed == 1.0 ? _textMuted : _accent,
-                Font = new System.Drawing.Font("Consolas", 8.5f, FontStyle.Bold),
+                Font = new System.Drawing.Font("Consolas", 7.8f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleCenter,
                 UseMnemonic = false
             };
@@ -5845,11 +6997,31 @@ namespace Dexplay
             {
                 Text = "1.0x",
                 IsPill = true,
-                Location = new System.Drawing.Point(tempoX + tempoW - 44, 41),
-                Size = new System.Drawing.Size(44, 28),
-                Font = new System.Drawing.Font("Segoe UI", 7.6f, FontStyle.Bold)
+                Location = new System.Drawing.Point(tempoX + tempoW - 48, 32),
+                Size = new System.Drawing.Size(48, 26),
+                Font = new System.Drawing.Font("Segoe UI", 7.1f, FontStyle.Bold)
             };
             _btnTempoReset.Click += (s, e) => SetPlaybackTempo(1.0);
+
+            double[] tPresets = { 0.75, 1.0, 1.25, 1.5 };
+            int tGap = 6;
+            int tW = (tempoW - tGap * 3) / 4;
+            for (int i = 0; i < 4; i++)
+            {
+                double sp = tPresets[i];
+                GlassButton tb = new GlassButton
+                {
+                    Text = sp.ToString("0.##") + "x",
+                    IsPill = true,
+                    IsActive = (Math.Abs(_tempoSpeed - sp) < 0.01),
+                    Location = new System.Drawing.Point(tempoX + i * (tW + tGap), 66),
+                    Size = new System.Drawing.Size(tW, 26),
+                    Font = new System.Drawing.Font("Segoe UI", 7.2f, FontStyle.Bold)
+                };
+                tb.Click += (s, e) => SetPlaybackTempo(sp);
+                _tempoChipButtons[i] = tb;
+                _cardEnhance.Controls.Add(tb);
+            }
 
             _sliderTempo.ValueChanged += (s, e) =>
             {
@@ -5858,14 +7030,35 @@ namespace Dexplay
                 _player.SetSpeedRatio(speed);
                 _lblTempoVal.Text = string.Format("{0}%", _sliderTempo.Value);
                 _lblTempoVal.ForeColor = _sliderTempo.Value == 100 ? _textMuted : _accent;
+                UpdateTempoChipsUI();
                 UpdateDeckInfoCard();
                 SaveCurrentConfig();
+            };
+
+            _cardEnhance.Paint += (s, e) =>
+            {
+                Graphics g = e.Graphics;
+                GlassGfx.ApplyCrisp(g);
+                using (System.Drawing.Pen sep = new System.Drawing.Pen(System.Drawing.Color.FromArgb(24, 255, 255, 255), 1f))
+                {
+                    g.DrawLine(sep, 14, 100, _cardEnhance.Width - 14, 100);
+                }
+                using (Font hf = new Font("Segoe UI", 6.9f, FontStyle.Regular))
+                {
+                    string hint = "Space Play/Pause  •  ←/→ Seek  •  ↑/↓ Vol  •  M Mute  •  S Shuffle  •  R Repeat  •  Ctrl+F Search  •  Ctrl+Alt+Space Global";
+                    Rectangle hr = new Rectangle(14, 104, _cardEnhance.Width - 28, 22);
+                    TextRenderer.DrawText(g, hint, hf, hr, System.Drawing.Color.FromArgb(148, 176, 208),
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                }
             };
 
             _cardEnhance.Controls.Add(_lblEnhanceTitle);
             _cardEnhance.Controls.Add(_btnBassBoost);
             _cardEnhance.Controls.Add(_btnAutoNext);
             _cardEnhance.Controls.Add(_btnAutoStart);
+            _cardEnhance.Controls.Add(_btnSleepTimer);
+            _cardEnhance.Controls.Add(_btnResetPos);
+            _cardEnhance.Controls.Add(_lblSleepStatus);
             _cardEnhance.Controls.Add(_lblTempoTitle);
             _cardEnhance.Controls.Add(_sliderTempo);
             _cardEnhance.Controls.Add(_lblTempoVal);
@@ -5913,7 +7106,14 @@ namespace Dexplay
 
         private void Header_MouseUp(object sender, MouseEventArgs e)
         {
-            _isMouseDown = false;
+            if (_isMouseDown)
+            {
+                _isMouseDown = false;
+                _savedWinX = this.Location.X;
+                _savedWinY = this.Location.Y;
+                _hasSavedPos = true;
+                SaveCurrentConfig();
+            }
         }
 
         public void ToggleExpand()
@@ -5989,6 +7189,12 @@ namespace Dexplay
             {
                 _miniEq.IsPlaying = playing || mashPlaying;
                 _miniEq.UpdateFrame();
+                if (_brandLogo != null)
+                {
+                    _logoPulsePhase += 0.22f;
+                    _brandLogo.IsPlaying = playing || mashPlaying;
+                    _brandLogo.SetPulse(_logoPulsePhase);
+                }
 
                 if (_isExpanded && _currentTab == 0)
                 {
@@ -6005,8 +7211,37 @@ namespace Dexplay
             {
                 _miniEq.IsPlaying = true;
                 _miniEq.UpdateFrame();
+                if (_brandLogo != null)
+                {
+                    _logoPulsePhase += 0.22f;
+                    _brandLogo.IsPlaying = true;
+                    _brandLogo.SetPulse(_logoPulsePhase);
+                }
+            }
+            else if (_brandLogo != null && _brandLogo.IsPlaying)
+            {
+                _brandLogo.IsPlaying = false;
+                _brandLogo.Invalidate();
             }
             _wasPlayingLastTick = playing || mashPlaying;
+
+            // Sleep Timer check
+            if (_sleepTimerMinutes > 0 && _sleepTimerEndUtc > DateTime.MinValue)
+            {
+                TimeSpan rem = _sleepTimerEndUtc - DateTime.UtcNow;
+                if (rem.TotalSeconds <= 0)
+                {
+                    _sleepTimerMinutes = 0;
+                    _sleepTimerEndUtc = DateTime.MinValue;
+                    if (_player.IsPlaying) { _player.Pause(); UpdatePlayButtonUI(false); }
+                    StopAllMashupDecks();
+                    UpdateSleepTimerUI();
+                }
+                else if (_tickerCounter % 20 == 0)
+                {
+                    UpdateSleepTimerUI();
+                }
+            }
 
             UpdateAmbientAura(playing || mashPlaying);
 
@@ -6088,7 +7323,13 @@ namespace Dexplay
             if (_tickerCounter % 8 != 0) return;
 
             if (_currentTrack == null || _lblHeaderTitle == null) return;
-            string full = (_currentTrack.Artist + " — " + _currentTrack.Title).Trim();
+            bool isEmpty = (_currentTrack.Source == "NONE" || string.IsNullOrEmpty(_currentTrack.Title) || _currentTrack.Title == "No Track Loaded");
+            if (_lblHeaderArtist != null)
+            {
+                string sub = isEmpty ? "Search or drop audio" : _currentTrack.Artist;
+                if (_lblHeaderArtist.Text != sub) _lblHeaderArtist.Text = sub;
+            }
+            string full = isEmpty ? "Dexplay — Ready" : _currentTrack.Title.Trim();
             if (string.IsNullOrEmpty(full)) return;
 
             Size sz = TextRenderer.MeasureText(full, _lblHeaderTitle.Font);
@@ -6171,13 +7412,26 @@ namespace Dexplay
                 g.FillRectangle(sheen, sheenRect);
             }
 
-            // Soft top-left accent refraction
-            Rectangle glowRect = new Rectangle(0, 0, Math.Max(120, this.Width / 2), Math.Max(46, this.Height / 3));
-            using (LinearGradientBrush glow = new LinearGradientBrush(glowRect,
-                System.Drawing.Color.FromArgb(22, _accent),
-                System.Drawing.Color.FromArgb(0, _accent), 35f))
+            // Smooth radial top-left accent refraction (zero hard vertical seam!)
+            using (GraphicsPath gp = new GraphicsPath())
             {
-                g.FillRectangle(glow, glowRect);
+                gp.AddEllipse(-this.Width * 0.25f, -this.Height * 0.35f, this.Width * 1.1f, this.Height * 1.0f);
+                using (PathGradientBrush pgb = new PathGradientBrush(gp))
+                {
+                    pgb.CenterColor = System.Drawing.Color.FromArgb(26, _accent);
+                    pgb.SurroundColors = new System.Drawing.Color[] { System.Drawing.Color.FromArgb(0, _accent) };
+                    g.FillPath(pgb, gp);
+                }
+            }
+            using (GraphicsPath gp2 = new GraphicsPath())
+            {
+                gp2.AddEllipse(this.Width * 0.30f, this.Height * 0.35f, this.Width * 1.0f, this.Height * 1.0f);
+                using (PathGradientBrush pgb2 = new PathGradientBrush(gp2))
+                {
+                    pgb2.CenterColor = System.Drawing.Color.FromArgb(20, _secondaryAccent);
+                    pgb2.SurroundColors = new System.Drawing.Color[] { System.Drawing.Color.FromArgb(0, _secondaryAccent) };
+                    g.FillPath(pgb2, gp2);
+                }
             }
         }
 
@@ -6189,11 +7443,11 @@ namespace Dexplay
             RectangleF bounds = new RectangleF(0.5f, 0.5f, this.Width - 1.5f, this.Height - 1.5f);
             using (GraphicsPath path = GlassGfx.CreateRoundRect(bounds, r))
             {
-                // Crisp outer crystal rim (luminous white highlight fading to accent aura)
+                // Luminous dual-tone cyan -> amber outer crystal rim
                 using (LinearGradientBrush rimBrush = new LinearGradientBrush(this.ClientRectangle,
-                    System.Drawing.Color.FromArgb(Math.Min(210, _auraAlpha + 95), 255, 255, 255),
-                    System.Drawing.Color.FromArgb(_auraAlpha, _accent), 90f))
-                using (System.Drawing.Pen auraPen = new System.Drawing.Pen(rimBrush, 1.35f))
+                    System.Drawing.Color.FromArgb(Math.Min(230, _auraAlpha + 90), _accent),
+                    System.Drawing.Color.FromArgb(Math.Min(210, _auraAlpha + 40), _secondaryAccent), 35f))
+                using (System.Drawing.Pen auraPen = new System.Drawing.Pen(rimBrush, 1.45f))
                 {
                     e.Graphics.DrawPath(auraPen, path);
                 }
@@ -6202,15 +7456,15 @@ namespace Dexplay
 
         private void ApplyGlassClarity(int clarity, bool save = true)
         {
-            _glassClarity = Math.Max(0, Math.Min(2, clarity));
-            double[] opacities = { 0.86, 0.93, 1.00 };
-            string[] shortLabels = { "GLASS 86%", "GLASS 93%", "SOLID" };
+            _glassClarity = Math.Max(0, Math.Min(3, clarity));
+            double[] opacities = { 0.84, 0.92, 0.97, 1.00 };
+            string[] shortLabels = { "GLASS 84%", "GLASS 92%", "GLASS 97%", "SOLID" };
             try { this.Opacity = opacities[_glassClarity]; } catch { }
 
             if (_btnQuickClarity != null)
             {
                 _btnQuickClarity.Text = shortLabels[_glassClarity];
-                _btnQuickClarity.IsActive = (_glassClarity < 2);
+                _btnQuickClarity.IsActive = (_glassClarity < 3);
                 _btnQuickClarity.Invalidate();
             }
             if (_clarityButtons != null)
@@ -6229,7 +7483,7 @@ namespace Dexplay
 
         public void CycleGlassClarity()
         {
-            ApplyGlassClarity((_glassClarity + 1) % 3, true);
+            ApplyGlassClarity((_glassClarity + 1) % 4, true);
         }
 
         private void LoadSavedConfig()
@@ -6245,29 +7499,64 @@ namespace Dexplay
 
                 _autoNext = cfg.AutoNext;
                 _eqActive = cfg.EqActive;
-                _eqPresetIndex = cfg.EqPresetIndex;
+                _eqPresetIndex = Math.Max(0, Math.Min(_eqPresets.Count - 1, cfg.EqPresetIndex));
                 _bassBoostActive = cfg.BassBoostActive;
                 if (cfg.EqBands != null && cfg.EqBands.Length == 5) _eqBands = cfg.EqBands;
+                _tempoSpeed = Math.Max(0.5, Math.Min(1.5, cfg.TempoSpeed));
+                _repeatMode = Math.Max(0, Math.Min(2, cfg.RepeatMode));
+                _isLooping = (_repeatMode == 2);
+                _isShuffling = cfg.IsShuffling;
+                _lyricOffsetMs = cfg.LyricOffsetMs;
+                _lyricFontDelta = cfg.LyricFontDelta;
+                _autoScrollLyrics = cfg.AutoScrollLyrics;
+                _favoriteIds = new HashSet<string>(cfg.FavoriteIds ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+
+                _isInternalEqUpdate = true;
+                try
+                {
+                    if (_cmbEqPreset != null) _cmbEqPreset.SetSelectedIndexSilent(_eqPresetIndex);
+                    if (_btnEqBypass != null) { _btnEqBypass.IsActive = _eqActive; _btnEqBypass.Text = _eqActive ? "EQ: ON" : "EQ: BYPASS"; _btnEqBypass.Invalidate(); }
+                    if (_btnBassBoost != null) { _btnBassBoost.IsActive = _bassBoostActive; _btnBassBoost.Text = _bassBoostActive ? "BASS +6dB" : "BASS OFF"; _btnBassBoost.Invalidate(); }
+                    for (int i = 0; i < 5; i++)
+                    {
+                        if (_eqSliders[i] != null) _eqSliders[i].Value = _eqBands[i];
+                        if (_lblEqValues[i] != null) { _lblEqValues[i].Text = FormatDb(_eqBands[i]); _lblEqValues[i].ForeColor = _eqBands[i] == 0 ? _textMuted : _accent; }
+                    }
+                    if (_sliderTempo != null) _sliderTempo.Value = (int)Math.Round(_tempoSpeed * 100);
+                    if (_lblTempoVal != null) { _lblTempoVal.Text = string.Format("{0}%", (int)Math.Round(_tempoSpeed * 100)); }
+                }
+                finally { _isInternalEqUpdate = false; }
+
+                UpdateRepeatAndShuffleUI();
+                UpdateLyricControlsUI();
+                UpdateTempoChipsUI();
+
                 if (_btnAutoNext != null)
                 {
-                    _btnAutoNext.Text = _autoNext ? "AUTO-NEXT: ON" : "AUTO-NEXT: OFF";
+                    _btnAutoNext.Text = "AUTO-NEXT";
                     _btnAutoNext.IsActive = _autoNext;
                     _btnAutoNext.Invalidate();
-                }
-                _isLooping = cfg.IsLooping;
-                if (_btnLoop != null)
-                {
-                    _btnLoop.IsActive = _isLooping;
-                    _btnLoop.Text = _isLooping ? "LOOP: ON" : "LOOP: OFF";
-                    _btnLoop.Invalidate();
                 }
                 _isIsland = cfg.IsIsland;
                 _isPinned = cfg.IsPinned;
                 this.TopMost = _isPinned;
                 if (_btnHeaderPin != null) { _btnHeaderPin.IsActive = _isPinned; _btnHeaderPin.Invalidate(); }
                 if (_btnHeaderIsland != null) { _btnHeaderIsland.IsActive = _isIsland; _btnHeaderIsland.Invalidate(); }
-                int y = _isIsland ? 36 : 0;
-                this.Location = new System.Drawing.Point(this.Location.X, y);
+
+                Rectangle screen = Screen.PrimaryScreen.WorkingArea;
+                if (cfg.WindowX >= screen.Left - 50 && cfg.WindowX <= screen.Right - 100 &&
+                    cfg.WindowY >= screen.Top && cfg.WindowY <= screen.Bottom - 40)
+                {
+                    _savedWinX = cfg.WindowX;
+                    _savedWinY = cfg.WindowY;
+                    _hasSavedPos = true;
+                    this.Location = new System.Drawing.Point(_savedWinX, _savedWinY);
+                }
+                else
+                {
+                    int y = _isIsland ? 36 : 0;
+                    this.Location = new System.Drawing.Point((screen.Width - COLLAPSED_W) / 2, y);
+                }
                 ApplyRoundedRegion();
 
                 ApplyGlassClarity(cfg.GlassClarity, false);
@@ -6281,7 +7570,7 @@ namespace Dexplay
                     ApplySkin(0, false);
                 }
 
-                if (_visualizer != null && cfg.VisualizerMode >= 0 && cfg.VisualizerMode <= 3)
+                if (_visualizer != null && cfg.VisualizerMode >= 0 && cfg.VisualizerMode <= 4)
                 {
                     _visualizer.SetMode((VisualizerMode)cfg.VisualizerMode);
                 }
@@ -6337,9 +7626,18 @@ namespace Dexplay
                 cfg.EqPresetIndex = _eqPresetIndex;
                 cfg.BassBoostActive = _bassBoostActive;
                 cfg.EqBands = _eqBands;
-                cfg.IsLooping = _isLooping;
+                cfg.TempoSpeed = _tempoSpeed;
+                cfg.IsLooping = (_repeatMode == 2);
+                cfg.RepeatMode = _repeatMode;
+                cfg.IsShuffling = _isShuffling;
+                cfg.LyricOffsetMs = _lyricOffsetMs;
+                cfg.LyricFontDelta = _lyricFontDelta;
+                cfg.AutoScrollLyrics = _autoScrollLyrics;
                 cfg.IsIsland = _isIsland;
                 cfg.IsPinned = _isPinned;
+                cfg.WindowX = _hasSavedPos ? _savedWinX : -1;
+                cfg.WindowY = _hasSavedPos ? _savedWinY : -1;
+                cfg.FavoriteIds = new List<string>(_favoriteIds);
                 if (_currentTrack != null && _currentTrack.Source != "NONE" && !string.IsNullOrEmpty(_currentTrack.Title) && _currentTrack.Title != "No Track Loaded")
                 {
                     cfg.LastTitle = _currentTrack.Title ?? "";
@@ -6408,13 +7706,15 @@ namespace Dexplay
             _headerScrollOffset = 0;
             _headerScrollPause = 20;
             _lastHeaderText = "";
-            SetHeaderLabelText(isEmptyTrack ? "Dexplay — Ready" : (track.Artist + " — " + track.Title), true);
+            SetHeaderLabelText(isEmptyTrack ? "Dexplay — Ready" : track.Title, true);
+            if (_lblHeaderArtist != null) _lblHeaderArtist.Text = isEmptyTrack ? "Search or drop audio" : track.Artist;
             _lblTrackTitle.Text = track.Title;
             _lblTrackArtist.Text = track.Artist;
             if (_lblSourceBadge != null)
             {
-                _lblSourceBadge.Text = isEmptyTrack ? "READY" : ((track.Source == "LOCAL") ? track.Genre.ToUpper() : "YT MUSIC • OFFICIAL AUDIO");
+                _lblSourceBadge.Text = isEmptyTrack ? "READY • DROP AUDIO OR SEARCH" : ((track.Source == "LOCAL") ? track.Genre.ToUpper() : "YT MUSIC • OFFICIAL AUDIO");
             }
+            UpdateFavoriteUI();
             UpdateDeckInfoCard();
 
             UpdatePlayButtonUI(false);
@@ -6512,12 +7812,19 @@ namespace Dexplay
         public void NextTrack()
         {
             if (_queue == null || _queue.Count == 0) return;
-            int idx = -1;
-            if (_currentTrack != null)
+            if (_isShuffling && _queue.Count > 1)
             {
-                idx = _queue.FindIndex(t => (!string.IsNullOrEmpty(t.VideoId) && t.VideoId == _currentTrack.VideoId) ||
-                                            (!string.IsNullOrEmpty(t.Title) && t.Title.Equals(_currentTrack.Title, StringComparison.OrdinalIgnoreCase)));
+                int curIdx = _currentTrack != null ? _queue.FindIndex(t => IsSameTrack(t, _currentTrack)) : -1;
+                int nextRand = curIdx;
+                for (int tries = 0; tries < 8 && nextRand == curIdx; tries++)
+                {
+                    nextRand = _rng.Next(0, _queue.Count);
+                }
+                LoadTrack(_queue[nextRand], true);
+                return;
             }
+            int idx = -1;
+            if (_currentTrack != null) idx = _queue.FindIndex(t => IsSameTrack(t, _currentTrack));
             if (idx < 0) idx = 0;
             int nextIdx = (idx + 1) % _queue.Count;
             LoadTrack(_queue[nextIdx], true);
@@ -6526,15 +7833,229 @@ namespace Dexplay
         public void PrevTrack()
         {
             if (_queue == null || _queue.Count == 0) return;
-            int idx = -1;
-            if (_currentTrack != null)
+            // If more than 4 seconds played, restart current track first (standard music player UX!)
+            if (_player.IsPlaying && _player.GetPositionMs() > 4000)
             {
-                idx = _queue.FindIndex(t => (!string.IsNullOrEmpty(t.VideoId) && t.VideoId == _currentTrack.VideoId) ||
-                                            (!string.IsNullOrEmpty(t.Title) && t.Title.Equals(_currentTrack.Title, StringComparison.OrdinalIgnoreCase)));
+                _player.Seek(0);
+                return;
             }
+            int idx = -1;
+            if (_currentTrack != null) idx = _queue.FindIndex(t => IsSameTrack(t, _currentTrack));
             if (idx < 0) idx = 0;
             int prevIdx = (idx - 1 + _queue.Count) % _queue.Count;
             LoadTrack(_queue[prevIdx], true);
+        }
+
+        // --- Dexplay 3.0 Playback, Queue, Lyrics & System Helpers ---
+        private static string GetTrackKey(TrackItem t)
+        {
+            if (t == null) return "";
+            if (!string.IsNullOrEmpty(t.VideoId)) return "vid:" + t.VideoId;
+            if (!string.IsNullOrEmpty(t.Url)) return "url:" + t.Url;
+            return "ta:" + (t.Artist ?? "") + "|" + (t.Title ?? "");
+        }
+
+        private static bool IsSameTrack(TrackItem a, TrackItem b)
+        {
+            if (a == null || b == null) return false;
+            return string.Equals(GetTrackKey(a), GetTrackKey(b), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private bool EnqueueUniqueTrack(TrackItem tr, bool insertFront)
+        {
+            if (tr == null || string.IsNullOrEmpty(tr.Title)) return false;
+            if (_queue.Exists(x => IsSameTrack(x, tr))) return false;
+            if (insertFront) _queue.Insert(0, tr);
+            else _queue.Add(tr);
+            RefreshQueueUI();
+            SaveCurrentConfig();
+            return true;
+        }
+
+        private void MoveQueueItem(int idx, int delta)
+        {
+            if (_queue == null || idx < 0 || idx >= _queue.Count) return;
+            int target = idx + delta;
+            if (target < 0 || target >= _queue.Count) return;
+            TrackItem item = _queue[idx];
+            _queue.RemoveAt(idx);
+            _queue.Insert(target, item);
+            RefreshQueueUI();
+            if (_lstQueue != null && target < _lstQueue.Items.Count) _lstQueue.SelectedIndex = target;
+            SaveCurrentConfig();
+        }
+
+        private void ShuffleQueueOrder()
+        {
+            if (_queue == null || _queue.Count < 2) return;
+            for (int i = _queue.Count - 1; i > 0; i--)
+            {
+                int j = _rng.Next(0, i + 1);
+                TrackItem tmp = _queue[i];
+                _queue[i] = _queue[j];
+                _queue[j] = tmp;
+            }
+            RefreshQueueUI();
+            SaveCurrentConfig();
+        }
+
+        private void DeduplicateQueue()
+        {
+            if (_queue == null || _queue.Count < 2) return;
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<TrackItem> unique = new List<TrackItem>();
+            foreach (TrackItem tr in _queue)
+            {
+                if (seen.Add(GetTrackKey(tr))) unique.Add(tr);
+            }
+            _queue = unique;
+            RefreshQueueUI();
+            SaveCurrentConfig();
+        }
+
+        private void CycleRepeatMode()
+        {
+            _repeatMode = (_repeatMode + 1) % 3;
+            _isLooping = (_repeatMode == 2);
+            UpdateRepeatAndShuffleUI();
+            SaveCurrentConfig();
+        }
+
+        private void ToggleShuffle()
+        {
+            _isShuffling = !_isShuffling;
+            UpdateRepeatAndShuffleUI();
+            SaveCurrentConfig();
+        }
+
+        private void UpdateRepeatAndShuffleUI()
+        {
+            if (_btnDeckShuffle != null)
+            {
+                _btnDeckShuffle.IsActive = _isShuffling;
+                _btnDeckShuffle.Invalidate();
+            }
+            if (_btnDeckRepeat != null)
+            {
+                _btnDeckRepeat.IconType = (_repeatMode == 2) ? VectorIconType.RepeatOne : VectorIconType.Repeat;
+                _btnDeckRepeat.IsActive = (_repeatMode > 0);
+                _btnDeckRepeat.Invalidate();
+            }
+            if (_btnLoop != null)
+            {
+                string[] labels = { "RPT: OFF", "RPT: ALL", "RPT: 1" };
+                _btnLoop.Text = labels[_repeatMode];
+                _btnLoop.IsActive = (_repeatMode > 0);
+                _btnLoop.Invalidate();
+            }
+        }
+
+        private void ToggleFavoriteCurrent()
+        {
+            if (_currentTrack == null || _currentTrack.Source == "NONE") return;
+            string key = GetTrackKey(_currentTrack);
+            if (string.IsNullOrEmpty(key)) return;
+            if (_favoriteIds.Contains(key)) _favoriteIds.Remove(key);
+            else _favoriteIds.Add(key);
+            UpdateFavoriteUI();
+            SaveCurrentConfig();
+        }
+
+        private void UpdateFavoriteUI()
+        {
+            if (_btnDeckFav == null) return;
+            bool fav = (_currentTrack != null && _currentTrack.Source != "NONE" && _favoriteIds.Contains(GetTrackKey(_currentTrack)));
+            _btnDeckFav.IsActive = fav;
+            _btnDeckFav.Invalidate();
+        }
+
+        private void CycleSleepTimer()
+        {
+            int[] opts = { 0, 15, 30, 60 };
+            int idx = Array.IndexOf(opts, _sleepTimerMinutes);
+            _sleepTimerMinutes = opts[(idx + 1) % opts.Length];
+            if (_sleepTimerMinutes > 0) _sleepTimerEndUtc = DateTime.UtcNow.AddMinutes(_sleepTimerMinutes);
+            else _sleepTimerEndUtc = DateTime.MinValue;
+            UpdateSleepTimerUI();
+        }
+
+        private void UpdateSleepTimerUI()
+        {
+            string txt = "SLEEP: OFF";
+            bool active = false;
+            if (_sleepTimerMinutes > 0 && _sleepTimerEndUtc > DateTime.MinValue)
+            {
+                TimeSpan rem = _sleepTimerEndUtc - DateTime.UtcNow;
+                int mins = Math.Max(0, (int)Math.Ceiling(rem.TotalMinutes));
+                txt = string.Format("SLEEP: {0}m", mins);
+                active = true;
+                if (_lblSleepStatus != null) _lblSleepStatus.Text = string.Format("{0}:{1:D2}", Math.Max(0, (int)rem.TotalMinutes), Math.Max(0, rem.Seconds));
+            }
+            else if (_lblSleepStatus != null) _lblSleepStatus.Text = "";
+
+            if (_btnSleepTimer != null) { _btnSleepTimer.Text = txt; _btnSleepTimer.IsActive = active; _btnSleepTimer.Invalidate(); }
+            if (_btnDeckSleepChip != null) { _btnDeckSleepChip.Text = txt; _btnDeckSleepChip.IsActive = active; _btnDeckSleepChip.Invalidate(); }
+        }
+
+        private void ResetWindowPosition()
+        {
+            Rectangle screen = Screen.PrimaryScreen.WorkingArea;
+            int x = (screen.Width - this.Width) / 2;
+            int y = _isIsland ? 36 : 0;
+            this.Location = new System.Drawing.Point(x, y);
+            _savedWinX = x;
+            _savedWinY = y;
+            _hasSavedPos = true;
+            SaveCurrentConfig();
+        }
+
+        private void AdjustLyricOffset(int deltaMs)
+        {
+            _lyricOffsetMs = Math.Max(-10000, Math.Min(10000, _lyricOffsetMs + deltaMs));
+            UpdateLyricControlsUI();
+            SaveCurrentConfig();
+        }
+
+        private void AdjustLyricFont(int delta)
+        {
+            _lyricFontDelta = Math.Max(-2, Math.Min(4, _lyricFontDelta + delta));
+            try { if (_fontLyricRegular != null) _fontLyricRegular.Dispose(); } catch { }
+            try { if (_fontListBold != null) _fontListBold.Dispose(); } catch { }
+            _fontLyricRegular = new Font("Segoe UI", 9.2f + _lyricFontDelta);
+            _fontListBold = new Font("Segoe UI", 10.2f + _lyricFontDelta, FontStyle.Bold);
+            if (_lstLyrics != null) { _lstLyrics.ItemHeight = 44 + Math.Max(0, _lyricFontDelta * 4); _lstLyrics.Invalidate(); }
+            SaveCurrentConfig();
+        }
+
+        private void UpdateLyricControlsUI()
+        {
+            if (_btnLyricOffsetReset != null)
+            {
+                string sec = (_lyricOffsetMs / 1000.0).ToString("+0.0;-0.0;0.0") + "s";
+                _btnLyricOffsetReset.Text = sec;
+                _btnLyricOffsetReset.IsActive = (_lyricOffsetMs != 0);
+                _btnLyricOffsetReset.Invalidate();
+            }
+            if (_btnLyricAutoScroll != null)
+            {
+                _btnLyricAutoScroll.Text = _autoScrollLyrics ? "FOLLOW" : "MANUAL";
+                _btnLyricAutoScroll.IsActive = _autoScrollLyrics;
+                _btnLyricAutoScroll.Invalidate();
+            }
+        }
+
+        private void UpdateTempoChipsUI()
+        {
+            if (_tempoChipButtons == null) return;
+            double[] tPresets = { 0.75, 1.0, 1.25, 1.5 };
+            for (int i = 0; i < _tempoChipButtons.Length && i < tPresets.Length; i++)
+            {
+                if (_tempoChipButtons[i] != null)
+                {
+                    _tempoChipButtons[i].IsActive = (Math.Abs(_tempoSpeed - tPresets[i]) < 0.015);
+                    _tempoChipButtons[i].Invalidate();
+                }
+            }
         }
 
         // ====================================================================
@@ -6596,7 +8117,7 @@ namespace Dexplay
             _bassBoostActive = !_bassBoostActive;
             if (_btnBassBoost != null)
             {
-                _btnBassBoost.Text = _bassBoostActive ? "BASS: +6 dB" : "BASS: OFF";
+                _btnBassBoost.Text = _bassBoostActive ? "BASS +6dB" : "BASS OFF";
                 _btnBassBoost.IsActive = _bassBoostActive;
                 _btnBassBoost.Invalidate();
             }
@@ -6609,7 +8130,7 @@ namespace Dexplay
             _autoNext = !_autoNext;
             if (_btnAutoNext != null)
             {
-                _btnAutoNext.Text = _autoNext ? "AUTO-NEXT: ON" : "AUTO-NEXT: OFF";
+                _btnAutoNext.Text = "AUTO-NEXT";
                 _btnAutoNext.IsActive = _autoNext;
                 _btnAutoNext.Invalidate();
             }
@@ -6645,6 +8166,13 @@ namespace Dexplay
             {
                 _player.SetVolume(effectiveVol);
             }
+            if (_eqCurveView != null)
+            {
+                _eqCurveView.Bands = _eqBands;
+                _eqCurveView.IsActive = _eqActive;
+                _eqCurveView.BassBoost = _bassBoostActive;
+                _eqCurveView.Invalidate();
+            }
             UpdateMashupMix();
             UpdateDeckInfoCard();
         }
@@ -6656,10 +8184,12 @@ namespace Dexplay
                 string presetName = (_eqPresets != null && _eqPresetIndex >= 0 && _eqPresetIndex < _eqPresets.Count)
                     ? _eqPresets[_eqPresetIndex].Name
                     : "Custom";
-                _lblDeckQuality.Text = string.Format("EQ: {0} • Bass: {1} • Tempo: {2}%",
+                int parenIdx = presetName.IndexOf(" (");
+                if (parenIdx > 0) presetName = presetName.Substring(0, parenIdx);
+                _lblDeckQuality.Text = string.Format("EQ    : {0}\nBASS  : {1}\nTEMPO : {2}%",
                     _eqActive ? presetName : "Bypass",
                     _bassBoostActive ? "+6 dB" : "OFF",
-                    (int)(_tempoSpeed * 100));
+                    (int)Math.Round(_tempoSpeed * 100));
             }
         }
 
@@ -6669,14 +8199,53 @@ namespace Dexplay
             if (_lyrics != null && _lyrics.Count > 0)
             {
                 int idx = (_activeLyricIndex >= 0 && _activeLyricIndex < _lyrics.Count) ? _activeLyricIndex : 0;
+                if (_lblDeckLyricPrev != null)
+                {
+                    _lblDeckLyricPrev.Text = (idx - 1 >= 0) ? _lyrics[idx - 1].Text : "";
+                }
                 _lblDeckLyricCur.Text = _lyrics[idx].Text;
                 _lblDeckLyricNext.Text = (idx + 1 < _lyrics.Count) ? _lyrics[idx + 1].Text : "End of synced lyrics";
             }
             else
             {
-                _lblDeckLyricCur.Text = "No synced lyrics loaded for this track";
-                _lblDeckLyricNext.Text = "Tip: Drag & drop local MP3, FLAC, WAV, or M4A anywhere";
+                if (_lblDeckLyricPrev != null) _lblDeckLyricPrev.Text = "";
+                _lblDeckLyricCur.Text = "No synced lyrics yet";
+                _lblDeckLyricNext.Text = "Drag & drop audio files anywhere";
             }
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            bool typingInSearch = (_txtSearch != null && _txtSearch.Focused);
+            if (!typingInSearch)
+            {
+                if (keyData == Keys.Space) { TogglePlay(); return true; }
+                if (keyData == Keys.Right) { _player.Seek(_player.GetPositionMs() + 5000); return true; }
+                if (keyData == Keys.Left) { _player.Seek(Math.Max(0, _player.GetPositionMs() - 5000)); return true; }
+                if (keyData == Keys.Up)
+                {
+                    _masterVolume = Math.Min(100, _masterVolume + 5);
+                    if (_deckVolumeBar != null) _deckVolumeBar.Value = _masterVolume;
+                    return true;
+                }
+                if (keyData == Keys.Down)
+                {
+                    _masterVolume = Math.Max(0, _masterVolume - 5);
+                    if (_deckVolumeBar != null) _deckVolumeBar.Value = _masterVolume;
+                    return true;
+                }
+                if (keyData == Keys.M) { ToggleMute(); return true; }
+                if (keyData == Keys.S) { ToggleShuffle(); return true; }
+                if (keyData == Keys.R) { CycleRepeatMode(); return true; }
+            }
+            if (keyData == (Keys.Control | Keys.F)) { OpenSearchTab(); return true; }
+            if (keyData == (Keys.Control | Keys.D1)) { SwitchTab(0); if (!_isExpanded) ToggleExpand(); return true; }
+            if (keyData == (Keys.Control | Keys.D2)) { SwitchTab(1); if (!_isExpanded) ToggleExpand(); return true; }
+            if (keyData == (Keys.Control | Keys.D3)) { SwitchTab(2); if (!_isExpanded) ToggleExpand(); return true; }
+            if (keyData == (Keys.Control | Keys.D4)) { SwitchTab(3); if (!_isExpanded) ToggleExpand(); return true; }
+            if (keyData == (Keys.Control | Keys.D5)) { SwitchTab(4); if (!_isExpanded) ToggleExpand(); return true; }
+            if (keyData == (Keys.Control | Keys.D6)) { SwitchTab(5); if (!_isExpanded) ToggleExpand(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         private void RegisterGlobalHotkeys()
@@ -6724,7 +8293,7 @@ namespace Dexplay
             try { _mashDeckB.Stop(); _mashDeckB.Dispose(); } catch { }
             try { if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); _trayIcon = null; } } catch { }
             try { if (_toolTip != null) { _toolTip.Dispose(); _toolTip = null; } } catch { }
-            try { _fontBadge.Dispose(); _fontListTime.Dispose(); _fontListRegular.Dispose(); _fontListSub.Dispose(); _fontListBold.Dispose(); _fontListItalic.Dispose(); } catch { }
+            try { _fontBadge.Dispose(); _fontListTime.Dispose(); _fontListRegular.Dispose(); _fontListSub.Dispose(); _fontListBold.Dispose(); _fontLyricRegular.Dispose(); _fontListItalic.Dispose(); } catch { }
             base.OnFormClosing(e);
             Application.Exit();
         }
@@ -6806,7 +8375,8 @@ namespace Dexplay
 
                 this.BackColor = _bg;
                 StyleGlassCard(_deckCard, _surface, _accent);
-                StyleGlassCard(_deckInfoCard, _surface, _accent);
+                StyleGlassCard(_deckLyricCard, _surface, _accent);
+                StyleGlassCard(_deckInfoCard, _surface, _secondaryAccent);
                 StyleGlassCard(_cardTheme, _surface, _accent);
                 StyleGlassCard(_cardEq, _surface, _accent);
                 StyleGlassCard(_cardEnhance, _surface, _accent);
@@ -6816,6 +8386,17 @@ namespace Dexplay
                 StyleGlassCard(_mashCardA, _surface, _accent);
                 StyleGlassCard(_mashCardB, _surface, _secondaryAccent);
                 StyleGlassCard(_mashMixerCard, _surface, _accent);
+
+                if (_brandLogo != null) { _brandLogo.AccentColor = _accent; _brandLogo.SecondaryColor = _secondaryAccent; _brandLogo.Invalidate(); }
+                if (_lblHeaderArtist != null) _lblHeaderArtist.ForeColor = _textMuted;
+                if (_btnHeaderPrev != null) { _btnHeaderPrev.NormalColor = _textMuted; _btnHeaderPrev.Invalidate(); }
+                if (_btnHeaderNext != null) { _btnHeaderNext.NormalColor = _textMuted; _btnHeaderNext.Invalidate(); }
+                if (_btnDeckShuffle != null) { _btnDeckShuffle.NormalColor = _textMuted; _btnDeckShuffle.ActiveColor = _accent; _btnDeckShuffle.Invalidate(); }
+                if (_btnDeckRepeat != null) { _btnDeckRepeat.NormalColor = _textMuted; _btnDeckRepeat.ActiveColor = _secondaryAccent; _btnDeckRepeat.Invalidate(); }
+                if (_btnDeckFav != null) { _btnDeckFav.NormalColor = _textMuted; _btnDeckFav.Invalidate(); }
+                if (_themeSwatchBar != null) { _themeSwatchBar.SelectedIndex = skinIdx; _themeSwatchBar.Invalidate(); }
+                if (_eqCurveView != null) { _eqCurveView.AccentColor = _accent; _eqCurveView.SecondaryColor = _secondaryAccent; _eqCurveView.Invalidate(); }
+                if (_lblSleepStatus != null) _lblSleepStatus.ForeColor = _secondaryAccent;
 
                 if (_searchBox != null) _searchBox.SyncColors(_surface, _accent);
                 if (_lblSearchStatus != null) _lblSearchStatus.ForeColor = _textMuted;
@@ -6904,6 +8485,24 @@ namespace Dexplay
                 {
                     foreach (var cb in _clarityButtons) StyleGlassButton(cb, _surface, _accent, _secondaryAccent, _textMuted);
                 }
+                if (_searchMoodChips != null)
+                {
+                    foreach (var mc in _searchMoodChips) StyleGlassButton(mc, _surface, _accent, _secondaryAccent, _textMuted);
+                }
+                if (_tempoChipButtons != null)
+                {
+                    foreach (var tb in _tempoChipButtons) StyleGlassButton(tb, _surface, _accent, _secondaryAccent, _textMuted);
+                }
+                StyleGlassButton(_btnSleepTimer, _surface, _accent, _secondaryAccent, _textMuted);
+                StyleGlassButton(_btnDeckSleepChip, _surface, _accent, _secondaryAccent, _textMuted);
+                StyleGlassButton(_btnResetPos, _surface, _accent, _secondaryAccent, _textMuted);
+                StyleGlassButton(_btnQueueShuffle, _surface, _accent, _secondaryAccent, _textMuted);
+                StyleGlassButton(_btnLyricAutoScroll, _surface, _accent, _secondaryAccent, _textMuted);
+                StyleGlassButton(_btnLyricOffsetMinus, _surface, _accent, _secondaryAccent, _textMuted);
+                StyleGlassButton(_btnLyricOffsetReset, _surface, _accent, _secondaryAccent, _textMuted);
+                StyleGlassButton(_btnLyricOffsetPlus, _surface, _accent, _secondaryAccent, _textMuted);
+                StyleGlassButton(_btnLyricFontMinus, _surface, _accent, _secondaryAccent, _textMuted);
+                StyleGlassButton(_btnLyricFontPlus, _surface, _accent, _secondaryAccent, _textMuted);
 
                 if (_cmbSkinSelector != null)
                 {
@@ -7062,7 +8661,7 @@ namespace Dexplay
             if (string.IsNullOrEmpty(query)) return;
             string q = query.Trim();
             int searchId = Interlocked.Increment(ref _searchId);
-            _lblSearchStatus.Text = "Mencari Official Audio di YouTube Music...";
+            _lblSearchStatus.Text = "Searching Official Audio on YouTube Music...";
             _lstSearchResults.Items.Clear();
             _searchTracks.Clear();
 
@@ -7227,11 +8826,11 @@ namespace Dexplay
                     _lstSearchResults.Items.Clear();
                     if (items.Count == 0)
                     {
-                        _lblSearchStatus.Text = "Tidak ditemukan Official Audio. Coba kata kunci yang lebih spesifik.";
+                        _lblSearchStatus.Text = "No Official Audio found. Try a more specific search query.";
                     }
                     else
                     {
-                        _lblSearchStatus.Text = string.Format("Ditemukan {0} Official Audio tracks. Klik dua kali untuk memutar!", items.Count);
+                        _lblSearchStatus.Text = string.Format("Found {0} Official Audio tracks — double-click to play or click + QUEUE", items.Count);
                         foreach (var it in items)
                         {
                             _lstSearchResults.Items.Add(it.Title);
@@ -7247,8 +8846,7 @@ namespace Dexplay
             if (idx >= 0 && idx < _searchTracks.Count)
             {
                 TrackItem tr = _searchTracks[idx];
-                _queue.Insert(0, tr);
-                RefreshQueueUI();
+                EnqueueUniqueTrack(tr, true);
                 LoadTrack(tr, true);
                 SwitchTab(0);
             }
@@ -7568,7 +9166,7 @@ namespace Dexplay
                     SafeUi(() =>
                     {
                         if (loadId != _currentLoadId) return;
-                        _lblTrackArtist.Text = track.Artist + " • Memuat Audio...";
+                        _lblTrackArtist.Text = track.Artist + " • Buffering audio...";
                     });
 
                     bool success = DownloadYouTubeAudio(track.VideoId, cacheFile, loadId);
@@ -7618,7 +9216,7 @@ namespace Dexplay
                         }
                         else
                         {
-                            _lblTrackArtist.Text = track.Artist + " (Audio tidak tersedia)";
+                            _lblTrackArtist.Text = track.Artist + " (Audio stream unavailable)";
                             UpdatePlayButtonUI(false);
                         }
                     });
@@ -7709,11 +9307,13 @@ namespace Dexplay
                             {
                                 if (loadId != _currentLoadId) return;
                                 _lyrics = parsed;
+                                _activeLyricIndex = -1;
                                 _lstLyrics.Items.Clear();
                                 foreach (var line in _lyrics)
                                 {
                                     _lstLyrics.Items.Add(line.Text);
                                 }
+                                if (_lblLyricsHeader != null) _lblLyricsHeader.Text = string.Format("SYNCED • {0} lines", _lyrics.Count);
                                 UpdateDeckLyricPreview();
                             });
                             return;
@@ -7727,8 +9327,10 @@ namespace Dexplay
             {
                 if (loadId != _currentLoadId) return;
                 _lyrics.Clear();
+                _activeLyricIndex = -1;
                 _lstLyrics.Items.Clear();
                 _lstLyrics.Items.Add("No synced lyrics found for this track.");
+                if (_lblLyricsHeader != null) _lblLyricsHeader.Text = "LRCLIB • No synced lyrics found";
                 UpdateDeckLyricPreview();
             });
         }
@@ -7803,16 +9405,30 @@ namespace Dexplay
         private void UpdateActiveLyric(double currentSec)
         {
             if (_lyrics == null || _lyrics.Count == 0) return;
+            double adjustedSec = currentSec + (_lyricOffsetMs / 1000.0);
             int found = -1;
             for (int i = 0; i < _lyrics.Count; i++)
             {
-                if (_lyrics[i].TimeSec <= currentSec) found = i;
+                if (_lyrics[i].TimeSec <= adjustedSec) found = i;
                 else break;
             }
             if (found != _activeLyricIndex && found >= 0 && found < _lstLyrics.Items.Count)
             {
                 _activeLyricIndex = found;
-                _lstLyrics.SelectedIndex = found;
+                if (_autoScrollLyrics)
+                {
+                    _lstLyrics.SelectedIndex = found;
+                    try
+                    {
+                        int visibleRows = Math.Max(1, _lstLyrics.Height / Math.Max(1, _lstLyrics.ItemHeight));
+                        _lstLyrics.TopIndex = Math.Max(0, found - visibleRows / 2);
+                    }
+                    catch { }
+                }
+                else
+                {
+                    _lstLyrics.Invalidate();
+                }
                 UpdateDeckLyricPreview();
             }
         }
@@ -7846,7 +9462,7 @@ namespace Dexplay
                         if (File.Exists(file) && supported.Contains(Path.GetExtension(file).ToLower()))
                         {
                             TrackItem item = CreateLocalTrackItem(file);
-                            _queue.Add(item);
+                            EnqueueUniqueTrack(item, false);
                             if (firstTrack == null) firstTrack = item;
                         }
                     }
@@ -8031,9 +9647,27 @@ namespace Dexplay
                     _lstQueue.Items.Add(_queue[i].Title);
                 }
             }
+            int totalMs = 0;
+            if (_queue != null)
+            {
+                foreach (TrackItem tr in _queue)
+                {
+                    if (tr != null && tr.DurationMs > 0) totalMs += tr.DurationMs;
+                }
+            }
             if (_lblQueueHeader != null)
             {
-                _lblQueueHeader.Text = string.Format("QUEUE ({0}) • Click × or Del to remove", _queue.Count);
+                _lblQueueHeader.Text = string.Format("QUEUE ({0}) • {1}", _queue.Count, FormatTime(totalMs));
+            }
+            if (_segmentedBar != null)
+            {
+                _segmentedBar.QueueBadgeCount = _queue.Count;
+                _segmentedBar.Invalidate();
+            }
+            if (_btnQueueShuffle != null)
+            {
+                _btnQueueShuffle.Enabled = (_queue.Count > 1);
+                _btnQueueShuffle.Visible = (_queue.Count > 1);
             }
             if (_btnClearQueue != null)
             {

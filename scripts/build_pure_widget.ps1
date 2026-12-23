@@ -34,6 +34,7 @@ Write-Host "[OK] Using C# Compiler: $CscPath" -ForegroundColor Green
 $SourceFile = Join-Path $ProjectRoot "src\Dexplay.cs"
 $TargetExe = Join-Path $ProjectRoot "Dexplay.exe"
 $IconFile = Join-Path $ProjectRoot "assets\dexplay.ico"
+$BadgeFile = Join-Path $ProjectRoot "assets\dexplay_badge.png"
 $ManifestFile = Join-Path $ProjectRoot "assets\app.manifest"
 
 # Safely close running instance if any
@@ -72,6 +73,10 @@ $CompilerArgs = @(
 )
 if (Test-Path $IconFile) {
     $CompilerArgs += "/win32icon:$IconFile"
+}
+if (Test-Path $BadgeFile) {
+    $CompilerArgs += "/resource:$BadgeFile,Dexplay.LogoBadge.png"
+    Write-Host "[OK] Embedding brand logo resource: $BadgeFile" -ForegroundColor Green
 }
 if (Test-Path $ManifestFile) {
     $CompilerArgs += "/win32manifest:$ManifestFile"

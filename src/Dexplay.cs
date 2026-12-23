@@ -3868,6 +3868,8 @@ namespace Dexplay
         private Font _fontLyricRegular = new Font("Segoe UI", 9.2f);
         private readonly Font _fontListItalic = new Font("Segoe UI", 9.2f, FontStyle.Italic);
 
+        private int _targetW = COLLAPSED_W;
+        private int _targetH = COLLAPSED_H;
         // State
         private bool _isExpanded = false;
         private bool _isIsland = false;
@@ -3876,8 +3878,13 @@ namespace Dexplay
         private bool _isMuted = false;
         private int _preMuteVolume = 75;
         private int _currentTab = 0; // 0=Deck, 1=Search, 2=Lyrics, 3=Queue, 4=Studio
-        private int _targetW = COLLAPSED_W;
-        private int _targetH = COLLAPSED_H;
+        // Smooth Morph Animation State
+        private int _animStartW = COLLAPSED_W;
+        private int _animStartH = COLLAPSED_H;
+        private int _animCenterX = 0;
+        private int _animAnchorY = 0;
+        private DateTime _animStartUtc = DateTime.MinValue;
+        private const double ANIM_DURATION_MS = 190.0;
         private int _lastRgnW = -1;
         private int _lastRgnH = -1;
         private bool _lastRgnIsland = false;
@@ -4141,8 +4148,12 @@ namespace Dexplay
 
             try
             {
-                int cornerPref = 2; // DWMWCP_ROUND
+                // Disable Windows 11 DWM auto-rounding & border so it NEVER fights SetWindowRgn + our custom cyan->amber rim!
+                int cornerPref = 1; // DWMWCP_DONOTROUND
                 Win32.DwmSetWindowAttribute(this.Handle, 33, ref cornerPref, sizeof(int));
+                uint noColor = 0xFFFFFFFE; // DWMWA_COLOR_NONE
+                int noColorInt = unchecked((int)noColor);
+                Win32.DwmSetWindowAttribute(this.Handle, 34, ref noColorInt, sizeof(int));
                 int darkMode = 1;
                 Win32.DwmSetWindowAttribute(this.Handle, 20, ref darkMode, sizeof(int));
             }
@@ -4272,16 +4283,18 @@ namespace Dexplay
             _trayIcon.DoubleClick += (s, e) => { ShowFromTray(); ToggleExpand(); };
         }
 
-        private void ApplyRoundedRegion()
+        private void ApplyRoundedRegion(bool redraw = false)
         {
             if (!this.IsHandleCreated) return;
             if (_lastRgnW == this.Width && _lastRgnH == this.Height && _lastRgnIsland == _isIsland) return;
 
-            int r = _isIsland ? 24 : 18;
-            IntPtr rgn = Win32.CreateRoundRectRgn(0, 0, this.Width + 1, this.Height + 1, r, r);
+            int r = _isIsland ? 20 : 16;
+            // Win32 CreateRoundRectRgn takes ELLIPSE DIAMETER (r * 2), NOT radius!
+            int diam = r * 2;
+            IntPtr rgn = Win32.CreateRoundRectRgn(0, 0, this.Width + 1, this.Height + 1, diam, diam);
             if (rgn != IntPtr.Zero)
             {
-                if (Win32.SetWindowRgn(this.Handle, rgn, true) == 0)
+                if (Win32.SetWindowRgn(this.Handle, rgn, redraw) == 0)
                 {
                     Win32.DeleteObject(rgn);
                 }
@@ -4305,7 +4318,7 @@ namespace Dexplay
                 Location = new System.Drawing.Point(0, 0),
                 Size = new System.Drawing.Size(COLLAPSED_W, COLLAPSED_H),
                 BackColor = System.Drawing.Color.Transparent,
-                Dock = DockStyle.Top,
+                Dock = DockStyle.None,
                 AllowDrop = true
             };
             _headerPanel.Paint += HeaderPanel_Paint;
@@ -4519,12 +4532,26 @@ namespace Dexplay
                     g.FillEllipse(tipCore, tx - 1.4f, h - 3.1f, 2.8f, 2.8f);
                 }
             }
+
+            // Mirror outer top rounded border across HeaderPanel so child paint never clips the rim
+            int r = _isIsland ? 20 : 16;
+            RectangleF fullFormBounds = new RectangleF(0.6f, 0.6f, this.Width - 1.5f, Math.Max(this.Height, h) - 1.5f);
+            g.SetClip(new Rectangle(0, 0, w, h));
+            using (GraphicsPath rimPath = GlassGfx.CreateRoundRect(fullFormBounds, r))
+            using (LinearGradientBrush rimBrush = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(10, this.Width), Math.Max(10, this.Height)),
+                System.Drawing.Color.FromArgb(Math.Min(230, _auraAlpha + 90), _accent),
+                System.Drawing.Color.FromArgb(Math.Min(210, _auraAlpha + 40), _secondaryAccent), 35f))
+            using (System.Drawing.Pen auraPen = new System.Drawing.Pen(rimBrush, 1.4f))
+            {
+                g.DrawPath(auraPen, rimPath);
+            }
+            g.ResetClip();
         }
 
         private void LayoutHeaderControls(int width)
         {
             if (_headerPanel == null || _btnHeaderClose == null) return;
-            _headerPanel.Width = width;
+            _headerPanel.SetBounds(0, 0, width, COLLAPSED_H);
 
             _btnHeaderClose.Location = new System.Drawing.Point(width - 38, 15);
             _btnHeaderPin.Location = new System.Drawing.Point(width - 68, 15);
@@ -7118,14 +7145,33 @@ namespace Dexplay
 
         public void ToggleExpand()
         {
+            // Hide any active Windows tooltip immediately so it never flashes over the morphing header
+            try { if (_toolTip != null) _toolTip.Active = false; } catch { }
+
             _isExpanded = !_isExpanded;
             _targetW = _isExpanded ? EXPANDED_W : COLLAPSED_W;
             _targetH = _isExpanded ? EXPANDED_H : COLLAPSED_H;
-            _deckPanel.Visible = _isExpanded;
+
+            _animStartW = this.Width;
+            _animStartH = this.Height;
+            _animCenterX = this.Location.X + this.Width / 2;
+            _animAnchorY = this.Location.Y;
+            _animStartUtc = DateTime.UtcNow;
+
+            if (_isExpanded)
+            {
+                // Keep deck hidden until the shell is wide enough so no text/cards ever slice horizontally mid-morph!
+                _deckPanel.Left = 0;
+                _deckPanel.Visible = (this.Width >= EXPANDED_W - 20);
+            }
+            else
+            {
+                // Hide deck immediately on collapse so the sleek pill shrinks cleanly without sliced edges!
+                _deckPanel.Visible = false;
+            }
 
             _btnHeaderExpand.IconType = _isExpanded ? VectorIconType.ChevronUp : VectorIconType.ChevronDown;
             _btnHeaderExpand.Invalidate();
-            if (_headerPanel != null) _headerPanel.Invalidate();
 
             _animTimer.Start();
         }
@@ -7140,41 +7186,80 @@ namespace Dexplay
             int x = (screen.Width - this.Width) / 2;
             int y = _isIsland ? 36 : 0;
             this.Location = new System.Drawing.Point(x, y);
-            ApplyRoundedRegion();
+            _animCenterX = x + this.Width / 2;
+            _animAnchorY = y;
+            ApplyRoundedRegion(true);
+            this.Invalidate(true);
             SaveCurrentConfig();
         }
 
         private void AnimTimer_Tick(object sender, EventArgs e)
         {
-            int oldW = this.Width;
-            int dw = (_targetW - oldW);
-            int dh = (_targetH - this.Height);
+            double elapsed = (DateTime.UtcNow - _animStartUtc).TotalMilliseconds;
+            double rawT = Math.Max(0.0, Math.Min(1.0, elapsed / ANIM_DURATION_MS));
+            // Smooth ease-out cubic curve (fast start, silky settle, zero overshoot)
+            double inv = 1.0 - rawT;
+            double eased = 1.0 - inv * inv * inv;
 
-            if (Math.Abs(dw) <= 3 && Math.Abs(dh) <= 3)
+            int newW = (int)Math.Round(_animStartW + (_targetW - _animStartW) * eased);
+            int newH = (int)Math.Round(_animStartH + (_targetH - _animStartH) * eased);
+            bool finished = (rawT >= 1.0);
+            if (finished)
             {
-                this.Size = new System.Drawing.Size(_targetW, _targetH);
+                newW = _targetW;
+                newH = _targetH;
+            }
+
+            Rectangle screen = Screen.PrimaryScreen.WorkingArea;
+            int newX = this.Location.X;
+            int newY = this.Location.Y;
+            if (!_isMouseDown)
+            {
+                newX = Math.Max(screen.Left, Math.Min(screen.Right - newW, _animCenterX - newW / 2));
+                newY = _isIsland ? Math.Max(screen.Top + 12, _animAnchorY) : screen.Top;
+            }
+
+            // Single atomic move + resize inside SuspendLayout (eliminates double-step jitter!)
+            this.SuspendLayout();
+            try
+            {
+                this.SetBounds(newX, newY, newW, newH);
+                LayoutHeaderControls(newW);
+                if (_deckPanel != null)
+                {
+                    if (_isExpanded && newW >= EXPANDED_W - 20 && newH >= COLLAPSED_H + 80)
+                    {
+                        _deckPanel.Left = 0;
+                        if (!_deckPanel.Visible) _deckPanel.Visible = true;
+                    }
+                    else if (!_isExpanded && _deckPanel.Visible)
+                    {
+                        _deckPanel.Visible = false;
+                    }
+                }
+                ApplyRoundedRegion(false);
+            }
+            finally
+            {
+                this.ResumeLayout(false);
+            }
+
+            if (finished)
+            {
                 _animTimer.Stop();
+                if (_deckPanel != null)
+                {
+                    _deckPanel.Left = 0;
+                    _deckPanel.Visible = _isExpanded;
+                }
+                try { if (_toolTip != null) _toolTip.Active = true; } catch { }
+                this.Invalidate(true);
             }
             else
             {
-                int stepW = Math.Abs(dw) <= 3 ? dw : (int)(dw * 0.35);
-                int stepH = Math.Abs(dh) <= 3 ? dh : (int)(dh * 0.35);
-                if (dw != 0 && stepW == 0) stepW = Math.Sign(dw);
-                if (dh != 0 && stepH == 0) stepH = Math.Sign(dh);
-                this.Size = new System.Drawing.Size(oldW + stepW, this.Height + stepH);
+                if (_headerPanel != null) _headerPanel.Invalidate(false);
+                this.Invalidate(false);
             }
-
-            LayoutHeaderControls(this.Width);
-
-            if (!_isMouseDown)
-            {
-                Rectangle screen = Screen.PrimaryScreen.WorkingArea;
-                int centerX = this.Location.X + oldW / 2;
-                int x = Math.Max(screen.Left, Math.Min(screen.Right - this.Width, centerX - this.Width / 2));
-                int y = _isIsland ? Math.Max(screen.Top + 12, this.Location.Y) : screen.Top;
-                this.Location = new System.Drawing.Point(x, y);
-            }
-            ApplyRoundedRegion();
         }
 
         private void TickTimer_Tick(object sender, EventArgs e)
@@ -7439,15 +7524,15 @@ namespace Dexplay
         {
             base.OnPaint(e);
             GlassGfx.ApplyCrisp(e.Graphics);
-            int r = _isIsland ? 24 : 18;
-            RectangleF bounds = new RectangleF(0.5f, 0.5f, this.Width - 1.5f, this.Height - 1.5f);
+            int r = _isIsland ? 20 : 16;
+            RectangleF bounds = new RectangleF(0.6f, 0.6f, this.Width - 1.5f, this.Height - 1.5f);
             using (GraphicsPath path = GlassGfx.CreateRoundRect(bounds, r))
             {
-                // Luminous dual-tone cyan -> amber outer crystal rim
+                // Luminous dual-tone cyan -> amber outer crystal rim (matches SetWindowRgn 1:1!)
                 using (LinearGradientBrush rimBrush = new LinearGradientBrush(this.ClientRectangle,
                     System.Drawing.Color.FromArgb(Math.Min(230, _auraAlpha + 90), _accent),
                     System.Drawing.Color.FromArgb(Math.Min(210, _auraAlpha + 40), _secondaryAccent), 35f))
-                using (System.Drawing.Pen auraPen = new System.Drawing.Pen(rimBrush, 1.45f))
+                using (System.Drawing.Pen auraPen = new System.Drawing.Pen(rimBrush, 1.4f))
                 {
                     e.Graphics.DrawPath(auraPen, path);
                 }

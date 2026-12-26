@@ -1523,26 +1523,63 @@ namespace Dexplay
         private MediaPlayer _player = new MediaPlayer();
         private bool _isPlaying = false;
         private double _speedRatio = 1.0;
+        private double _volume01 = 0.75;
+        private double _balance = 0.0;
         private bool _suppressMediaEnded = true;
         private bool _pauseOnOpen = false;
         private bool _hasOpenedMedia = false;
         private DateTime _playbackStartTime = DateTime.MinValue;
+        private DateTime _lastSeekTime = DateTime.MinValue;
+        private int _lastSeekTargetMs = -1;
+        private string _lastError = "";
 
         public event Action MediaEnded;
         public event Action<int> MediaOpened;
-        public event Action MediaFailed;
+        public event Action<string> MediaFailed;
 
         public bool IsPlaying { get { return _isPlaying; } }
         public bool HasOpenedMedia { get { return _hasOpenedMedia; } }
+        public bool HasAudio { get { try { return _player.HasAudio; } catch { return false; } } }
         public double SpeedRatio { get { return _speedRatio; } }
+        public string LastError { get { return _lastError; } }
+
+        private void ApplyMixerState()
+        {
+            try { _player.Volume = _volume01; } catch { }
+            try { _player.Balance = _balance; } catch { }
+            try { _player.SpeedRatio = _speedRatio; } catch { }
+        }
 
         public NativeAudioPlayer()
         {
-            _player.Volume = 0.75;
-            _player.SpeedRatio = 1.0;
+            ApplyMixerState();
 
             _player.MediaOpened += (s, e) =>
             {
+                _lastError = "";
+                bool hasAudio = true;
+                int durationMs = 0;
+                try
+                {
+                    hasAudio = _player.HasAudio;
+                    if (_player.NaturalDuration.HasTimeSpan)
+                    {
+                        durationMs = (int)_player.NaturalDuration.TimeSpan.TotalMilliseconds;
+                    }
+                    ApplyMixerState();
+                }
+                catch { }
+
+                if (!hasAudio && !_pauseOnOpen)
+                {
+                    _isPlaying = false;
+                    _hasOpenedMedia = false;
+                    _suppressMediaEnded = true;
+                    _lastError = "No audio stream in media";
+                    if (MediaFailed != null) MediaFailed(_lastError);
+                    return;
+                }
+
                 if (_pauseOnOpen)
                 {
                     try
@@ -1559,16 +1596,6 @@ namespace Dexplay
                     _suppressMediaEnded = false;
                     _playbackStartTime = DateTime.UtcNow;
                 }
-                int durationMs = 0;
-                try
-                {
-                    if (_player.NaturalDuration.HasTimeSpan)
-                    {
-                        durationMs = (int)_player.NaturalDuration.TimeSpan.TotalMilliseconds;
-                    }
-                    _player.SpeedRatio = _speedRatio;
-                }
-                catch { }
 
                 if (MediaOpened != null)
                 {
@@ -1581,34 +1608,49 @@ namespace Dexplay
                 _isPlaying = false;
                 _hasOpenedMedia = false;
                 _suppressMediaEnded = true;
-                if (MediaFailed != null) MediaFailed();
+                string msg = (e != null && e.ErrorException != null && !string.IsNullOrWhiteSpace(e.ErrorException.Message))
+                    ? e.ErrorException.Message
+                    : "Media decode failed";
+                _lastError = msg;
+                if (MediaFailed != null) MediaFailed(msg);
             };
 
             _player.MediaEnded += (s, e) =>
             {
                 if (_suppressMediaEnded) return;
 
-                // Safety guard: media must have actually progressed for at least 1.5 seconds
-                if ((DateTime.UtcNow - _playbackStartTime).TotalSeconds < 1.5) return;
-
+                double elapsedSec = (DateTime.UtcNow - _playbackStartTime).TotalSeconds;
+                bool recentSeekNearEnd = false;
+                double durSec = 0;
+                double posSec = 0;
                 try
                 {
-                    if (_player.NaturalDuration.HasTimeSpan)
+                    if (!_player.NaturalDuration.HasTimeSpan) return;
+                    durSec = _player.NaturalDuration.TimeSpan.TotalSeconds;
+                    posSec = _player.Position.TotalSeconds;
+                    if (_lastSeekTargetMs >= 0 && (DateTime.UtcNow - _lastSeekTime).TotalSeconds < 3.0)
                     {
-                        double diff = (_player.NaturalDuration.TimeSpan - _player.Position).TotalSeconds;
-                        if (diff > 3.0) return; // Ignore spurious early MediaEnded
-                    }
-                    else
-                    {
-                        return; // Duration not available yet -> media has not ended!
-                    }
-
-                    if (_player.Position.TotalSeconds < 1.0)
-                    {
-                        return; // At position 0, media has not ended!
+                        recentSeekNearEnd = (_lastSeekTargetMs / 1000.0) >= Math.Max(0.0, durSec - 5.0);
                     }
                 }
                 catch { return; }
+
+                // Detect silent decode failure where a corrupt stream jumps immediately to EOF
+                if (elapsedSec < 1.5)
+                {
+                    if (durSec > 5.0 && posSec >= durSec - 1.5 && !recentSeekNearEnd)
+                    {
+                        _isPlaying = false;
+                        _hasOpenedMedia = false;
+                        _suppressMediaEnded = true;
+                        _lastError = "Audio stream ended prematurely (corrupt container)";
+                        if (MediaFailed != null) MediaFailed(_lastError);
+                    }
+                    return;
+                }
+
+                if ((durSec - posSec) > 3.0) return; // Ignore spurious early MediaEnded
+                if (posSec < 1.0) return; // At position 0, media has not ended
 
                 _isPlaying = false;
                 _suppressMediaEnded = true;
@@ -1622,12 +1664,19 @@ namespace Dexplay
             {
                 _pauseOnOpen = false;
                 _suppressMediaEnded = false;
+                _lastError = "";
+                _lastSeekTargetMs = -1;
                 _playbackStartTime = DateTime.UtcNow;
-                _player.SpeedRatio = _speedRatio;
+                ApplyMixerState();
                 _player.Play();
                 _isPlaying = true;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                _isPlaying = false;
+                _lastError = ex.Message;
+                if (MediaFailed != null) MediaFailed(_lastError);
+            }
         }
 
         public void Open(string pathOrUrl)
@@ -1638,6 +1687,8 @@ namespace Dexplay
                 _suppressMediaEnded = true;
                 _isPlaying = false;
                 _hasOpenedMedia = true;
+                _lastError = "";
+                _lastSeekTargetMs = -1;
                 try { _player.Stop(); } catch { }
                 try { _player.Close(); } catch { }
 
@@ -1650,10 +1701,15 @@ namespace Dexplay
                 {
                     _player.Open(new Uri(Path.GetFullPath(pathOrUrl)));
                 }
-                _player.SpeedRatio = _speedRatio;
+                ApplyMixerState();
                 try { _player.Pause(); } catch { }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                _hasOpenedMedia = false;
+                _lastError = ex.Message;
+                if (MediaFailed != null) MediaFailed(_lastError);
+            }
         }
 
         public void Play(string pathOrUrl)
@@ -1663,6 +1719,8 @@ namespace Dexplay
                 _pauseOnOpen = false;
                 _suppressMediaEnded = true;
                 _hasOpenedMedia = true;
+                _lastError = "";
+                _lastSeekTargetMs = -1;
                 _playbackStartTime = DateTime.UtcNow;
                 try { _player.Stop(); } catch { }
                 try { _player.Close(); } catch { }
@@ -1676,11 +1734,17 @@ namespace Dexplay
                 {
                     _player.Open(new Uri(Path.GetFullPath(pathOrUrl)));
                 }
-                _player.SpeedRatio = _speedRatio;
+                ApplyMixerState();
                 _player.Play();
                 _isPlaying = true;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                _isPlaying = false;
+                _hasOpenedMedia = false;
+                _lastError = ex.Message;
+                if (MediaFailed != null) MediaFailed(_lastError);
+            }
         }
 
         public void Stop()
@@ -1691,6 +1755,7 @@ namespace Dexplay
                 _suppressMediaEnded = true;
                 _isPlaying = false;
                 _hasOpenedMedia = false;
+                _lastSeekTargetMs = -1;
                 _player.Stop();
                 _player.Close();
             }
@@ -1721,6 +1786,7 @@ namespace Dexplay
                     _pauseOnOpen = false;
                     _suppressMediaEnded = false;
                     _playbackStartTime = DateTime.UtcNow;
+                    ApplyMixerState();
                     _player.Play();
                     _isPlaying = true;
                 }
@@ -1743,35 +1809,40 @@ namespace Dexplay
             try
             {
                 _suppressMediaEnded = false;
+                _lastSeekTargetMs = Math.Max(0, positionMs);
+                _lastSeekTime = DateTime.UtcNow;
                 _playbackStartTime = DateTime.UtcNow;
-                _player.Position = TimeSpan.FromMilliseconds(positionMs);
+                _player.Position = TimeSpan.FromMilliseconds(Math.Max(0, positionMs));
             }
             catch { }
         }
 
         public void SetVolume(int percent)
         {
+            _volume01 = Math.Max(0, Math.Min(100, percent)) / 100.0;
             try
             {
-                _player.Volume = Math.Max(0, Math.Min(100, percent)) / 100.0;
+                _player.Volume = _volume01;
             }
             catch { }
         }
 
         public void SetVolumeExact(double volume01)
         {
+            _volume01 = Math.Max(0.0, Math.Min(1.0, volume01));
             try
             {
-                _player.Volume = Math.Max(0.0, Math.Min(1.0, volume01));
+                _player.Volume = _volume01;
             }
             catch { }
         }
 
         public void SetBalance(double balance)
         {
+            _balance = Math.Max(-1.0, Math.Min(1.0, balance));
             try
             {
-                _player.Balance = Math.Max(-1.0, Math.Min(1.0, balance));
+                _player.Balance = _balance;
             }
             catch { }
         }
@@ -4120,14 +4191,89 @@ namespace Dexplay
                 });
             };
 
-            _player.MediaFailed += () =>
+            _player.MediaFailed += (reason) =>
             {
                 SafeUi(() =>
                 {
+                    LogAudioError("MainDeck MediaFailed: " + reason + (string.IsNullOrEmpty(_currentTrack != null ? _currentTrack.Title : "") ? "" : (" [" + _currentTrack.Title + "]")));
+
+                    // Auto-recover once if a YouTube cached file failed to decode
+                    if (_currentTrack != null && !string.IsNullOrEmpty(_currentTrack.VideoId) && _audioRetryLoadId != _currentLoadId)
+                    {
+                        _audioRetryLoadId = _currentLoadId;
+                        int retryLoadId = _currentLoadId;
+                        TrackItem retryTrack = _currentTrack;
+                        string brokenUrl = retryTrack.Url;
+                        retryTrack.Url = "";
+                        if (_lblTrackArtist != null) _lblTrackArtist.Text = retryTrack.Artist + " • Repairing audio...";
+                        UpdatePlayButtonUI(true);
+
+                        ThreadPool.QueueUserWorkItem(state =>
+                        {
+                            try
+                            {
+                                string cacheDir = Path.Combine(Path.GetTempPath(), "music_widget_cache");
+                                string cacheFile = Path.Combine(cacheDir, retryTrack.VideoId + ".m4a");
+                                // If legacy shift corruption exists, try mathematically exact in-place repair first
+                                bool repaired = false;
+                                if (File.Exists(cacheFile))
+                                {
+                                    string detail;
+                                    bool wasRepaired;
+                                    if (RepairAndValidateMp4(cacheFile, out wasRepaired, out detail) && wasRepaired)
+                                    {
+                                        repaired = true;
+                                    }
+                                    else
+                                    {
+                                        try { File.Delete(cacheFile); } catch { }
+                                    }
+                                }
+                                if (!string.IsNullOrEmpty(brokenUrl) && !string.Equals(brokenUrl, cacheFile, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    try { if (File.Exists(brokenUrl)) File.Delete(brokenUrl); } catch { }
+                                }
+                                if (repaired)
+                                {
+                                    SafeUi(() =>
+                                    {
+                                        if (retryLoadId != _currentLoadId) return;
+                                        retryTrack.Url = cacheFile;
+                                        _pendingPlay = true;
+                                        _player.Play(cacheFile);
+                                        UpdateEqualizerDsp();
+                                        UpdatePlayButtonUI(_player.IsPlaying);
+                                    });
+                                }
+                                else
+                                {
+                                    SafeUi(() =>
+                                    {
+                                        if (retryLoadId != _currentLoadId) return;
+                                        _pendingPlay = true;
+                                        ExtractAndPlayYouTubeTrack(retryTrack, retryLoadId);
+                                    });
+                                }
+                            }
+                            catch
+                            {
+                                SafeUi(() =>
+                                {
+                                    if (retryLoadId != _currentLoadId) return;
+                                    UpdatePlayButtonUI(false);
+                                    if (_lblTrackArtist != null) _lblTrackArtist.Text = retryTrack.Artist + " (Audio failed)";
+                                });
+                            }
+                        });
+                        return;
+                    }
+
                     UpdatePlayButtonUI(false);
                     if (_currentTrack != null && _lblTrackArtist != null)
                     {
-                        _lblTrackArtist.Text = _currentTrack.Artist + " (Audio stream unavailable)";
+                        string shortErr = string.IsNullOrWhiteSpace(reason) ? "Audio stream unavailable" : reason;
+                        if (shortErr.Length > 42) shortErr = shortErr.Substring(0, 39) + "...";
+                        _lblTrackArtist.Text = _currentTrack.Artist + " (" + shortErr + ")";
                     }
                 });
             };
@@ -6027,6 +6173,18 @@ namespace Dexplay
 
             _mashDeckA.MediaEnded += () => SafeUi(() => { UpdateMashupButtonsUI(); });
             _mashDeckB.MediaEnded += () => SafeUi(() => { UpdateMashupButtonsUI(); });
+            _mashDeckA.MediaFailed += (reason) => SafeUi(() =>
+            {
+                LogAudioError("MashDeckA MediaFailed: " + reason);
+                UpdateMashupButtonsUI();
+                if (_lblMashStatus != null) _lblMashStatus.Text = "DECK A ERROR";
+            });
+            _mashDeckB.MediaFailed += (reason) => SafeUi(() =>
+            {
+                LogAudioError("MashDeckB MediaFailed: " + reason);
+                UpdateMashupButtonsUI();
+                if (_lblMashStatus != null) _lblMashStatus.Text = "DECK B ERROR";
+            });
 
             _tabPanels[4] = p;
             _deckPanel.Controls.Add(p);
@@ -6309,17 +6467,23 @@ namespace Dexplay
             ThreadPool.QueueUserWorkItem(state =>
             {
                 string filePath = clone.Url;
-                if (string.IsNullOrEmpty(filePath) && !string.IsNullOrEmpty(clone.VideoId))
+                bool isLocal = string.Equals(clone.Source, "LOCAL", StringComparison.OrdinalIgnoreCase);
+                bool validExisting = !string.IsNullOrEmpty(filePath) && File.Exists(filePath) && (isLocal || IsValidCachedAudio(filePath));
+                if (!validExisting)
                 {
-                    string cacheDir = Path.Combine(Path.GetTempPath(), "music_widget_cache");
-                    Directory.CreateDirectory(cacheDir);
-                    string target = Path.Combine(cacheDir, clone.VideoId + ".m4a");
-                    if (!IsValidCachedAudio(target))
+                    filePath = "";
+                    if (!string.IsNullOrEmpty(clone.VideoId))
                     {
-                        bool ok = TryRunYtDlpMashup("yt-dlp", clone.VideoId, target, false);
-                        if (!ok) TryRunYtDlpMashup("python", clone.VideoId, target, true);
+                        string cacheDir = Path.Combine(Path.GetTempPath(), "music_widget_cache");
+                        Directory.CreateDirectory(cacheDir);
+                        string target = Path.Combine(cacheDir, clone.VideoId + ".m4a");
+                        if (!IsValidCachedAudio(target))
+                        {
+                            bool ok = TryRunYtDlp("yt-dlp", clone.VideoId, target, -1, false);
+                            if (!ok) TryRunYtDlp("python", clone.VideoId, target, -1, true);
+                        }
+                        if (IsValidCachedAudio(target)) filePath = target;
                     }
-                    if (IsValidCachedAudio(target)) filePath = target;
                 }
 
                 int curLoad = isDeckA ? _mashLoadIdA : _mashLoadIdB;
@@ -6364,33 +6528,6 @@ namespace Dexplay
                     UpdateMashupTimeLabels();
                 });
             });
-        }
-
-        private bool TryRunYtDlpMashup(string exe, string videoId, string targetFile, bool isPython)
-        {
-            string tempFile = targetFile + ".mash.tmp.m4a";
-            try
-            {
-                if (File.Exists(tempFile)) File.Delete(tempFile);
-                string args = isPython
-                    ? string.Format("-m yt_dlp --js-runtimes node -f \"140/139/141/ba[ext=m4a]/18/b[ext=mp4]\" --no-playlist --no-part -o \"{0}\" \"https://www.youtube.com/watch?v={1}\"", tempFile, videoId)
-                    : string.Format("--js-runtimes node -f \"140/139/141/ba[ext=m4a]/18/b[ext=mp4]\" --no-playlist --no-part -o \"{0}\" \"https://www.youtube.com/watch?v={1}\"", tempFile, videoId);
-                ProcessStartInfo psi = new ProcessStartInfo(exe, args) { CreateNoWindow = true, UseShellExecute = false };
-                psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
-                using (Process p = Process.Start(psi))
-                {
-                    if (!p.WaitForExit(45000)) { try { p.Kill(); } catch { } }
-                }
-                if (IsValidCachedAudio(tempFile))
-                {
-                    if (File.Exists(targetFile)) File.Delete(targetFile);
-                    File.Move(tempFile, targetFile);
-                    return true;
-                }
-                if (File.Exists(tempFile)) File.Delete(tempFile);
-            }
-            catch { try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { } }
-            return false;
         }
 
         private void ToggleMashupPlay(bool isDeckA)
@@ -6928,6 +7065,7 @@ namespace Dexplay
                 Font = new System.Drawing.Font("Segoe UI", 7.0f, FontStyle.Bold)
             };
             _btnBassBoost.Click += (s, e) => ToggleBassBoost();
+            _toolTip.SetToolTip(_btnBassBoost, "Saves bass-boost profile curve (WPF MediaPlayer outputs unprocessed stereo)");
 
             _btnAutoNext = new GlassButton
             {
@@ -7577,7 +7715,9 @@ namespace Dexplay
             {
                 WidgetConfig cfg = WidgetConfig.Load();
                 _masterVolume = Math.Max(0, Math.Min(100, cfg.MasterVolume));
+                _preMuteVolume = _masterVolume > 0 ? _masterVolume : 75;
                 _isMuted = (_masterVolume == 0);
+                _player.SetVolume(_isMuted ? 0 : _masterVolume);
                 if (_deckVolumeBar != null) _deckVolumeBar.Value = _masterVolume;
                 if (_lblVolPct != null) _lblVolPct.Text = _masterVolume + "%";
                 if (_btnDeckVol != null) { _btnDeckVol.IsActive = _isMuted; _btnDeckVol.Invalidate(); }
@@ -7753,8 +7893,27 @@ namespace Dexplay
         // 11. Audio Player Controls & Loading
         // ====================================================================
         private int _currentLoadId = 0;
+        private int _audioRetryLoadId = -1;
         private bool _isDownloadingAudio = false;
         private bool _pendingPlay = false;
+
+        private static void LogAudioError(string message)
+        {
+            try
+            {
+                string logPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "widget_error.log");
+                string line = string.Format("[{0:yyyy-MM-dd HH:mm:ss}] {1}{2}", DateTime.Now, message, Environment.NewLine);
+                if (File.Exists(logPath) && new FileInfo(logPath).Length > 262144)
+                {
+                    File.WriteAllText(logPath, line);
+                }
+                else
+                {
+                    File.AppendAllText(logPath, line);
+                }
+            }
+            catch { }
+        }
 
         public void LoadTrack(TrackItem track, bool playImmediate = true)
         {
@@ -7825,7 +7984,18 @@ namespace Dexplay
             UpdatePlayButtonUI(true);
 
             bool isYoutube = !string.IsNullOrEmpty(track.VideoId);
+            bool isLocalSource = string.Equals(track.Source, "LOCAL", StringComparison.OrdinalIgnoreCase);
             bool hasLocalFile = !string.IsNullOrEmpty(track.Url) && File.Exists(track.Url);
+
+            if (isYoutube && hasLocalFile && !isLocalSource)
+            {
+                // Validate & auto-repair cached YouTube container before feeding it to MediaPlayer
+                if (!IsValidCachedAudio(track.Url))
+                {
+                    try { File.Delete(track.Url); } catch { }
+                    hasLocalFile = false;
+                }
+            }
 
             if (isYoutube && !hasLocalFile)
             {
@@ -7835,8 +8005,8 @@ namespace Dexplay
             else if (!string.IsNullOrEmpty(track.Url))
             {
                 _isDownloadingAudio = false;
-                _player.Play(track.Url);
                 UpdateEqualizerDsp();
+                _player.Play(track.Url);
                 UpdatePlayButtonUI(_player.IsPlaying);
             }
             else
@@ -8238,19 +8408,8 @@ namespace Dexplay
 
         private void UpdateEqualizerDsp()
         {
-            int bassGain = _eqActive ? _eqBands[0] : 0;
-            if (_bassBoostActive) bassGain += 6;
-
-            int effectiveVol = _masterVolume;
-            if (bassGain > 4)
-            {
-                effectiveVol = Math.Min(100, (int)(_masterVolume * (1.0 + (bassGain - 4) * 0.03)));
-            }
-
-            if (!_isMuted)
-            {
-                _player.SetVolume(effectiveVol);
-            }
+            // Keep playback volume strictly faithful to master volume slider (no artificial clipping/boost)
+            _player.SetVolume(_isMuted ? 0 : _masterVolume);
             if (_eqCurveView != null)
             {
                 _eqCurveView.Bands = _eqBands;
@@ -8271,9 +8430,9 @@ namespace Dexplay
                     : "Custom";
                 int parenIdx = presetName.IndexOf(" (");
                 if (parenIdx > 0) presetName = presetName.Substring(0, parenIdx);
-                _lblDeckQuality.Text = string.Format("EQ    : {0}\nBASS  : {1}\nTEMPO : {2}%",
+                _lblDeckQuality.Text = string.Format("VOL   : {0}\nEQ    : {1}\nTEMPO : {2}%",
+                    _isMuted ? "MUTED" : (_masterVolume + "%"),
                     _eqActive ? presetName : "Bypass",
-                    _bassBoostActive ? "+6 dB" : "OFF",
                     (int)Math.Round(_tempoSpeed * 100));
             }
         }
@@ -8833,7 +8992,7 @@ namespace Dexplay
                 {
                     try
                     {
-                        ProcessStartInfo psi = new ProcessStartInfo("yt-dlp", string.Format("--dump-json --flat-playlist --js-runtimes node --encoding utf-8 \"ytsearch12:{0} official audio\"", q.Replace("\"", "")))
+                        ProcessStartInfo psi = new ProcessStartInfo("yt-dlp", string.Format("--dump-json --flat-playlist {0}--encoding utf-8 \"ytsearch12:{1} official audio\"", GetYtDlpJsArg(), q.Replace("\"", "")))
                         {
                             CreateNoWindow = true,
                             UseShellExecute = false,
@@ -8938,97 +9097,440 @@ namespace Dexplay
         }
 
         // ====================================================================
-        // 13. Stream Extraction & Caching for YouTube Music Audio
+        // 13. Stream Extraction, MP4 Integrity Repair & Caching
         // ====================================================================
-        public static bool SanitizeM4aEdts(string filePath)
+        private static int _nodeAvailable = -1; // -1=unknown, 0=no, 1=yes
+
+        private static string GetYtDlpJsArg()
         {
+            if (_nodeAvailable < 0)
+            {
+                bool found = false;
+                try
+                {
+                    string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
+                    string[] dirs = pathEnv.Split(Path.PathSeparator);
+                    for (int i = 0; i < dirs.Length; i++)
+                    {
+                        string d = dirs[i].Trim();
+                        if (!string.IsNullOrEmpty(d) && File.Exists(Path.Combine(d, "node.exe")))
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found)
+                    {
+                        string localNode = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\nodejs\node.exe");
+                        string pfNode = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"nodejs\node.exe");
+                        found = File.Exists(localNode) || File.Exists(pfNode);
+                    }
+                }
+                catch { }
+                _nodeAvailable = found ? 1 : 0;
+            }
+            return _nodeAvailable == 1 ? "--js-runtimes node " : "";
+        }
+
+        private static uint ReadBeU32(byte[] buf, int off)
+        {
+            return ((uint)buf[off] << 24) | ((uint)buf[off + 1] << 16) | ((uint)buf[off + 2] << 8) | buf[off + 3];
+        }
+
+        private static ulong ReadBeU64(byte[] buf, int off)
+        {
+            return ((ulong)ReadBeU32(buf, off) << 32) | ReadBeU32(buf, off + 4);
+        }
+
+        private static void WriteBeU32(byte[] buf, int off, uint val)
+        {
+            buf[off] = (byte)((val >> 24) & 0xFF);
+            buf[off + 1] = (byte)((val >> 16) & 0xFF);
+            buf[off + 2] = (byte)((val >> 8) & 0xFF);
+            buf[off + 3] = (byte)(val & 0xFF);
+        }
+
+        private static void WriteBeU64(byte[] buf, int off, ulong val)
+        {
+            WriteBeU32(buf, off, (uint)(val >> 32));
+            WriteBeU32(buf, off + 4, (uint)(val & 0xFFFFFFFF));
+        }
+
+        private static bool IsFourCc(byte[] buf, int off, char a, char b, char c, char d)
+        {
+            return buf[off] == (byte)a && buf[off + 1] == (byte)b && buf[off + 2] == (byte)c && buf[off + 3] == (byte)d;
+        }
+
+        private class Mp4TrackOffsets
+        {
+            public int TableOffInMoov;
+            public int EntryCount;
+            public bool Is64Bit;
+            public ulong FirstOffset;
+            public ulong LastOffset;
+            public ulong TotalSampleBytes;
+            public ulong LastChunkBytes;
+            public bool HasMetrics;
+        }
+
+        private static void CollectMp4TrackTables(byte[] moov, int start, int end, List<int> edtsOffsetsInMoov, List<Mp4TrackOffsets> tracks, Mp4TrackOffsets currentTrack, ref uint stszUniform, ref List<uint> stszTable, ref List<long> stscFirst, ref List<long> stscSpc)
+        {
+            int pos = start;
+            while (pos + 8 <= end)
+            {
+                ulong boxSize = ReadBeU32(moov, pos);
+                int hdr = 8;
+                if (boxSize == 1)
+                {
+                    if (pos + 16 > end) break;
+                    boxSize = ReadBeU64(moov, pos + 8);
+                    hdr = 16;
+                }
+                else if (boxSize == 0)
+                {
+                    boxSize = (ulong)(end - pos);
+                }
+                if (boxSize < (ulong)hdr || pos + (long)boxSize > end) break;
+
+                int boxEnd = pos + (int)boxSize;
+                int dataStart = pos + hdr;
+
+                if (IsFourCc(moov, pos + 4, 'e', 'd', 't', 's'))
+                {
+                    edtsOffsetsInMoov.Add(pos);
+                }
+                else if (IsFourCc(moov, pos + 4, 't', 'r', 'a', 'k'))
+                {
+                    Mp4TrackOffsets tr = new Mp4TrackOffsets();
+                    uint u = 0;
+                    List<uint> szList = null;
+                    List<long> scF = new List<long>();
+                    List<long> scS = new List<long>();
+                    CollectMp4TrackTables(moov, dataStart, boxEnd, edtsOffsetsInMoov, tracks, tr, ref u, ref szList, ref scF, ref scS);
+                    if (tr.EntryCount > 0)
+                    {
+                        // Compute total sample bytes & exact byte size of the last chunk
+                        if (scF.Count > 0 && szList != null && szList.Count > 0)
+                        {
+                            ulong total = 0;
+                            for (int i = 0; i < szList.Count; i++) total += szList[i];
+                            tr.TotalSampleBytes = total;
+
+                            long nChunks = tr.EntryCount;
+                            long sampleIdx = 0;
+                            long lastSpc = scS[scS.Count - 1];
+                            for (long ci = 1; ci < nChunks; ci++)
+                            {
+                                long spc = scS[0];
+                                for (int r = 0; r < scF.Count; r++)
+                                {
+                                    if (ci >= scF[r]) spc = scS[r];
+                                }
+                                sampleIdx += spc;
+                            }
+                            for (int r = 0; r < scF.Count; r++)
+                            {
+                                if (nChunks >= scF[r]) lastSpc = scS[r];
+                            }
+                            ulong lastBytes = 0;
+                            long lastEnd = Math.Min(sampleIdx + lastSpc, (long)szList.Count);
+                            for (long i = sampleIdx; i < lastEnd; i++) lastBytes += szList[(int)i];
+                            tr.LastChunkBytes = lastBytes;
+                            tr.HasMetrics = true;
+                        }
+                        tracks.Add(tr);
+                    }
+                }
+                else if (IsFourCc(moov, pos + 4, 'm', 'd', 'i', 'a') ||
+                         IsFourCc(moov, pos + 4, 'm', 'i', 'n', 'f') ||
+                         IsFourCc(moov, pos + 4, 's', 't', 'b', 'l'))
+                {
+                    CollectMp4TrackTables(moov, dataStart, boxEnd, edtsOffsetsInMoov, tracks, currentTrack, ref stszUniform, ref stszTable, ref stscFirst, ref stscSpc);
+                }
+                else if (currentTrack != null && IsFourCc(moov, pos + 4, 's', 't', 's', 'c'))
+                {
+                    if (dataStart + 8 <= boxEnd)
+                    {
+                        uint cnt = ReadBeU32(moov, dataStart + 4);
+                        int p = dataStart + 8;
+                        for (uint i = 0; i < cnt && p + 12 <= boxEnd; i++, p += 12)
+                        {
+                            stscFirst.Add(ReadBeU32(moov, p));
+                            stscSpc.Add(ReadBeU32(moov, p + 4));
+                        }
+                    }
+                }
+                else if (currentTrack != null && IsFourCc(moov, pos + 4, 's', 't', 's', 'z'))
+                {
+                    if (dataStart + 8 <= boxEnd)
+                    {
+                        uint sampleSize = ReadBeU32(moov, dataStart + 4);
+                        uint cnt = ReadBeU32(moov, dataStart + 8);
+                        if (cnt > 0 && cnt <= 2000000)
+                        {
+                            stszUniform = sampleSize;
+                            stszTable = new List<uint>((int)cnt);
+                            if (sampleSize != 0)
+                            {
+                                for (uint i = 0; i < cnt; i++) stszTable.Add(sampleSize);
+                            }
+                            else
+                            {
+                                int p = dataStart + 12;
+                                for (uint i = 0; i < cnt && p + 4 <= boxEnd; i++, p += 4)
+                                {
+                                    stszTable.Add(ReadBeU32(moov, p));
+                                }
+                            }
+                        }
+                    }
+                }
+                else if (currentTrack != null && IsFourCc(moov, pos + 4, 's', 't', 'c', 'o'))
+                {
+                    if (dataStart + 8 <= boxEnd)
+                    {
+                        uint cnt = ReadBeU32(moov, dataStart + 4);
+                        int entriesOff = dataStart + 8;
+                        if (cnt > 0 && entriesOff + (long)cnt * 4 <= boxEnd)
+                        {
+                            currentTrack.TableOffInMoov = entriesOff;
+                            currentTrack.EntryCount = (int)cnt;
+                            currentTrack.Is64Bit = false;
+                            currentTrack.FirstOffset = ReadBeU32(moov, entriesOff);
+                            currentTrack.LastOffset = ReadBeU32(moov, entriesOff + (int)((cnt - 1) * 4));
+                        }
+                    }
+                }
+                else if (currentTrack != null && IsFourCc(moov, pos + 4, 'c', 'o', '6', '4'))
+                {
+                    if (dataStart + 8 <= boxEnd)
+                    {
+                        uint cnt = ReadBeU32(moov, dataStart + 4);
+                        int entriesOff = dataStart + 8;
+                        if (cnt > 0 && entriesOff + (long)cnt * 8 <= boxEnd)
+                        {
+                            currentTrack.TableOffInMoov = entriesOff;
+                            currentTrack.EntryCount = (int)cnt;
+                            currentTrack.Is64Bit = true;
+                            currentTrack.FirstOffset = ReadBeU64(moov, entriesOff);
+                            currentTrack.LastOffset = ReadBeU64(moov, entriesOff + (int)((cnt - 1) * 8));
+                        }
+                    }
+                }
+
+                pos = boxEnd;
+            }
+        }
+
+        /// <summary>
+        /// Safely validates an MP4/M4A container, neutralizes any 'edts' box in-place
+        /// by renaming it to 'free' (ZERO byte deletion / ZERO offset shifting),
+        /// and repairs legacy files corrupted by older byte-deleting SanitizeM4aEdts
+        /// when mathematically verified against stsz and mdat bounds.
+        /// </summary>
+        public static bool RepairAndValidateMp4(string filePath, out bool wasRepaired, out string detail)
+        {
+            wasRepaired = false;
+            detail = "";
             try
             {
-                if (!File.Exists(filePath)) return false;
-                long len = new FileInfo(filePath).Length;
-                if (len < 64) return false;
+                if (!File.Exists(filePath)) { detail = "Missing file"; return false; }
+                long fileLen = new FileInfo(filePath).Length;
+                if (fileLen < 64) { detail = "File too small"; return false; }
 
-                byte[] header = new byte[(int)Math.Min(len, 8192L)];
+                bool hasFtyp = false;
+                bool hasMoof = false;
+                long moovPos = -1;
+                long moovSize = 0;
+                int moovHdr = 8;
+                long mdatDataStart = -1;
+                long mdatEnd = -1;
+                byte[] hdrBuf = new byte[16];
+
                 using (FileStream fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 {
-                    fs.Read(header, 0, header.Length);
+                    long pos = 0;
+                    while (pos + 8 <= fileLen)
+                    {
+                        fs.Seek(pos, SeekOrigin.Begin);
+                        int read = fs.Read(hdrBuf, 0, 8);
+                        if (read < 8) break;
+
+                        ulong boxSize = ReadBeU32(hdrBuf, 0);
+                        int hdr = 8;
+                        if (boxSize == 1)
+                        {
+                            if (pos + 16 > fileLen || fs.Read(hdrBuf, 8, 8) < 8) break;
+                            boxSize = ReadBeU64(hdrBuf, 8);
+                            hdr = 16;
+                        }
+                        else if (boxSize == 0)
+                        {
+                            boxSize = (ulong)(fileLen - pos);
+                        }
+                        if (boxSize < (ulong)hdr || pos + (long)boxSize > fileLen) break;
+
+                        if (IsFourCc(hdrBuf, 4, 'f', 't', 'y', 'p')) hasFtyp = true;
+                        else if (IsFourCc(hdrBuf, 4, 'm', 'o', 'o', 'f')) hasMoof = true;
+                        else if (IsFourCc(hdrBuf, 4, 'm', 'o', 'o', 'v') && moovPos < 0)
+                        {
+                            moovPos = pos;
+                            moovSize = (long)boxSize;
+                            moovHdr = hdr;
+                        }
+                        else if (IsFourCc(hdrBuf, 4, 'm', 'd', 'a', 't') && mdatDataStart < 0)
+                        {
+                            mdatDataStart = pos + hdr;
+                            mdatEnd = pos + (long)boxSize;
+                        }
+
+                        pos += (long)boxSize;
+                    }
                 }
 
-                if (header.Length < 16) return false;
-                if (header[4] != 'f' || header[5] != 't' || header[6] != 'y' || header[7] != 'p')
+                if (!hasFtyp) { detail = "Not an MP4/M4A file"; return false; }
+                if (moovPos < 0 || moovSize <= moovHdr || moovSize > 16 * 1024 * 1024)
+                {
+                    detail = "Missing or invalid moov box";
                     return false;
-
-                int edtsPos = -1;
-                for (int i = 0; i <= header.Length - 8; i++)
-                {
-                    if (header[i] == 'e' && header[i + 1] == 'd' && header[i + 2] == 't' && header[i + 3] == 's')
-                    {
-                        edtsPos = i - 4;
-                        break;
-                    }
                 }
 
-                if (edtsPos < 0) return true; // Clean, no edit list
+                byte[] moov = new byte[(int)moovSize];
+                using (FileStream fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    fs.Seek(moovPos, SeekOrigin.Begin);
+                    int totalRead = 0;
+                    while (totalRead < moov.Length)
+                    {
+                        int n = fs.Read(moov, totalRead, moov.Length - totalRead);
+                        if (n <= 0) break;
+                        totalRead += n;
+                    }
+                    if (totalRead != moov.Length) { detail = "Truncated moov"; return false; }
+                }
 
-                int edtsSize = (header[edtsPos] << 24) | (header[edtsPos + 1] << 16) | (header[edtsPos + 2] << 8) | header[edtsPos + 3];
-                if (edtsSize <= 8 || edtsPos + edtsSize > header.Length)
+                List<int> edtsOffsets = new List<int>();
+                List<Mp4TrackOffsets> tracks = new List<Mp4TrackOffsets>();
+                uint dummyU = 0;
+                List<uint> dummySz = null;
+                List<long> dummyScF = new List<long>();
+                List<long> dummyScS = new List<long>();
+                CollectMp4TrackTables(moov, moovHdr, moov.Length, edtsOffsets, tracks, null, ref dummyU, ref dummySz, ref dummyScF, ref dummyScS);
+
+                // Fragmented MP4 (moof/trun) does not store offsets in stco
+                if (tracks.Count == 0 && hasMoof)
+                {
+                    detail = "Valid fragmented MP4";
+                    return true;
+                }
+                if (tracks.Count == 0 || mdatDataStart < 0 || mdatEnd <= mdatDataStart)
+                {
+                    detail = "Missing mdat or chunk table";
                     return false;
+                }
 
-                int trakPos = -1;
-                for (int i = edtsPos - 4; i >= 0; i--)
+                bool needWrite = false;
+
+                // 1. Neutralize 'edts' boxes in-place by changing type 'edts' -> 'free' (no byte shift!)
+                for (int i = 0; i < edtsOffsets.Count; i++)
                 {
-                    if (header[i] == 't' && header[i + 1] == 'r' && header[i + 2] == 'a' && header[i + 3] == 'k')
+                    int off = edtsOffsets[i];
+                    moov[off + 4] = (byte)'f';
+                    moov[off + 5] = (byte)'r';
+                    moov[off + 6] = (byte)'e';
+                    moov[off + 7] = (byte)'e';
+                    needWrite = true;
+                    wasRepaired = true;
+                }
+
+                // 2. Detect & repair legacy deleted-edts chunk-offset shift mathematically
+                ulong mdatLen = (ulong)(mdatEnd - mdatDataStart);
+                if (tracks.Count == 1 && tracks[0].HasMetrics && moovPos < mdatDataStart)
+                {
+                    Mp4TrackOffsets tr = tracks[0];
+                    if (tr.TotalSampleBytes == mdatLen)
                     {
-                        trakPos = i - 4;
-                        break;
+                        long shiftStart = (long)tr.FirstOffset - mdatDataStart;
+                        long lastEnd = (long)(tr.LastOffset + tr.LastChunkBytes);
+                        long shiftEnd = lastEnd - mdatEnd;
+                        if (shiftStart > 0 && shiftStart == shiftEnd && shiftStart <= 65536)
+                        {
+                            ulong delta = (ulong)shiftStart;
+                            for (int c = 0; c < tr.EntryCount; c++)
+                            {
+                                if (tr.Is64Bit)
+                                {
+                                    int p = tr.TableOffInMoov + c * 8;
+                                    ulong v = ReadBeU64(moov, p);
+                                    if (v < delta) { detail = "Negative offset after repair"; return false; }
+                                    WriteBeU64(moov, p, v - delta);
+                                }
+                                else
+                                {
+                                    int p = tr.TableOffInMoov + c * 4;
+                                    uint v = ReadBeU32(moov, p);
+                                    if (v < delta) { detail = "Negative offset after repair"; return false; }
+                                    WriteBeU32(moov, p, v - (uint)delta);
+                                }
+                            }
+                            tr.FirstOffset -= delta;
+                            tr.LastOffset -= delta;
+                            needWrite = true;
+                            wasRepaired = true;
+                            detail = string.Format("Repaired {0} offset shift (-{1} bytes)", tr.Is64Bit ? "co64" : "stco", delta);
+                        }
                     }
                 }
 
-                int moovPos = -1;
-                int searchStart = trakPos > 0 ? trakPos - 4 : edtsPos - 4;
-                for (int i = searchStart; i >= 0; i--)
+                // 3. Validate all chunk offsets sit strictly within [mdatDataStart, mdatEnd)
+                for (int t = 0; t < tracks.Count; t++)
                 {
-                    if (header[i] == 'm' && header[i + 1] == 'o' && header[i + 2] == 'o' && header[i + 3] == 'v')
+                    Mp4TrackOffsets tr = tracks[t];
+                    if ((long)tr.FirstOffset < mdatDataStart || (long)tr.LastOffset >= mdatEnd)
                     {
-                        moovPos = i - 4;
-                        break;
+                        detail = "Chunk offset outside mdat bounds";
+                        return false;
+                    }
+                    if (tr.HasMetrics && (long)(tr.LastOffset + tr.LastChunkBytes) > mdatEnd)
+                    {
+                        detail = "Last chunk extends past mdat/EOF";
+                        return false;
                     }
                 }
 
-                byte[] allBytes = File.ReadAllBytes(filePath);
-                if (edtsPos + edtsSize > allBytes.Length) return false;
-
-                if (trakPos >= 0 && trakPos + 4 <= allBytes.Length)
+                if (needWrite)
                 {
-                    int trakSize = (allBytes[trakPos] << 24) | (allBytes[trakPos + 1] << 16) | (allBytes[trakPos + 2] << 8) | allBytes[trakPos + 3];
-                    trakSize -= edtsSize;
-                    allBytes[trakPos] = (byte)((trakSize >> 24) & 0xFF);
-                    allBytes[trakPos + 1] = (byte)((trakSize >> 16) & 0xFF);
-                    allBytes[trakPos + 2] = (byte)((trakSize >> 8) & 0xFF);
-                    allBytes[trakPos + 3] = (byte)(trakSize & 0xFF);
+                    using (FileStream fs = new FileStream(filePath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+                    {
+                        fs.Seek(moovPos, SeekOrigin.Begin);
+                        fs.Write(moov, 0, moov.Length);
+                        fs.Flush();
+                    }
+                    if (string.IsNullOrEmpty(detail)) detail = "Neutralized edts in-place";
                 }
-
-                if (moovPos >= 0 && moovPos + 4 <= allBytes.Length)
+                else
                 {
-                    int moovSize = (allBytes[moovPos] << 24) | (allBytes[moovPos + 1] << 16) | (allBytes[moovPos + 2] << 8) | allBytes[moovPos + 3];
-                    moovSize -= edtsSize;
-                    allBytes[moovPos] = (byte)((moovSize >> 24) & 0xFF);
-                    allBytes[moovPos + 1] = (byte)((moovSize >> 16) & 0xFF);
-                    allBytes[moovPos + 2] = (byte)((moovSize >> 8) & 0xFF);
-                    allBytes[moovPos + 3] = (byte)(moovSize & 0xFF);
+                    detail = "Valid MP4";
                 }
-
-                byte[] sanitized = new byte[allBytes.Length - edtsSize];
-                Buffer.BlockCopy(allBytes, 0, sanitized, 0, edtsPos);
-                Buffer.BlockCopy(allBytes, edtsPos + edtsSize, sanitized, edtsPos, allBytes.Length - (edtsPos + edtsSize));
-
-                File.WriteAllBytes(filePath, sanitized);
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                detail = ex.Message;
                 return false;
             }
+        }
+
+        public static bool SanitizeM4aEdts(string filePath)
+        {
+            bool wasRepaired;
+            string detail;
+            bool ok = RepairAndValidateMp4(filePath, out wasRepaired, out detail);
+            if (wasRepaired && !string.IsNullOrEmpty(detail))
+            {
+                LogAudioError("MP4 auto-repair: " + Path.GetFileName(filePath) + " -> " + detail);
+            }
+            return ok;
         }
 
         private static bool IsValidCachedAudio(string filePath)
@@ -9036,83 +9538,119 @@ namespace Dexplay
             try
             {
                 if (!File.Exists(filePath) || new FileInfo(filePath).Length <= 20000) return false;
-                SanitizeM4aEdts(filePath);
+                int hdr = 0;
                 try
                 {
                     // C99 native binary header verification (1=MP3, 2=OGG, 3=M4A/MP4, 4=FLAC, 5=WAV)
-                    int hdr = Win32.verify_audio_header(filePath);
-                    return hdr != 0;
+                    hdr = Win32.verify_audio_header(filePath);
                 }
                 catch
                 {
-                    return true;
+                    string ext = Path.GetExtension(filePath).ToLowerInvariant();
+                    if (ext == ".m4a" || ext == ".mp4") hdr = 3;
+                    else return true;
                 }
+                if (hdr == 0) return false;
+                if (hdr == 3)
+                {
+                    // Strict MP4 container integrity check & safe in-place repair
+                    return SanitizeM4aEdts(filePath);
+                }
+                return true;
             }
             catch { return false; }
         }
 
         private bool TryRunYtDlp(string exe, string videoId, string targetFile, int loadId, bool isPython = false)
         {
-            string tempFile = targetFile + "." + loadId + ".tmp.m4a";
-            try
+            string tag = loadId >= 0 ? loadId.ToString() : "mash";
+            string tempFile = targetFile + "." + tag + ".tmp.m4a";
+            bool useNode = GetYtDlpJsArg().Length > 0;
+
+            for (int attempt = 0; attempt < (useNode ? 2 : 1); attempt++)
             {
-                try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
-                try { if (File.Exists(targetFile) && !IsValidCachedAudio(targetFile)) File.Delete(targetFile); } catch { }
-
-                // Restrict to Media Foundation-compatible M4A/MP4 audio/container streams
-                string args = isPython
-                    ? string.Format("-m yt_dlp --js-runtimes node -f \"140/139/141/ba[ext=m4a]/18/b[ext=mp4]\" --no-playlist --no-part -o \"{0}\" \"https://www.youtube.com/watch?v={1}\"", tempFile, videoId)
-                    : string.Format("--js-runtimes node -f \"140/139/141/ba[ext=m4a]/18/b[ext=mp4]\" --no-playlist --no-part -o \"{0}\" \"https://www.youtube.com/watch?v={1}\"", tempFile, videoId);
-
-                ProcessStartInfo psi = new ProcessStartInfo(exe, args)
+                string jsArg = (attempt == 0 && useNode) ? "--js-runtimes node " : "";
+                try
                 {
-                    CreateNoWindow = true,
-                    UseShellExecute = false
-                };
-                psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+                    try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
+                    try { if (File.Exists(targetFile) && !IsValidCachedAudio(targetFile)) File.Delete(targetFile); } catch { }
 
-                using (Process p = Process.Start(psi))
-                {
-                    int elapsed = 0;
-                    while (!p.WaitForExit(250))
+                    // Restrict to Media Foundation-compatible M4A/MP4 audio/container streams
+                    string args = isPython
+                        ? string.Format("-m yt_dlp {0}-f \"140/139/141/ba[ext=m4a]/18/b[ext=mp4]\" --no-playlist --no-part -o \"{1}\" \"https://www.youtube.com/watch?v={2}\"", jsArg, tempFile, videoId)
+                        : string.Format("{0}-f \"140/139/141/ba[ext=m4a]/18/b[ext=mp4]\" --no-playlist --no-part -o \"{1}\" \"https://www.youtube.com/watch?v={2}\"", jsArg, tempFile, videoId);
+
+                    ProcessStartInfo psi = new ProcessStartInfo(exe, args)
                     {
-                        elapsed += 250;
-                        if (loadId != _currentLoadId || elapsed >= 60000)
+                        CreateNoWindow = true,
+                        UseShellExecute = false,
+                        RedirectStandardError = true,
+                        StandardErrorEncoding = Encoding.UTF8
+                    };
+                    psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+
+                    StringBuilder errBuf = new StringBuilder();
+                    using (Process p = new Process())
+                    {
+                        p.StartInfo = psi;
+                        p.ErrorDataReceived += (s, ev) =>
                         {
-                            try { p.Kill(); } catch { }
+                            if (!string.IsNullOrEmpty(ev.Data) && errBuf.Length < 1024)
+                            {
+                                errBuf.AppendLine(ev.Data);
+                            }
+                        };
+                        p.Start();
+                        p.BeginErrorReadLine();
+
+                        int elapsed = 0;
+                        int timeoutMs = loadId >= 0 ? 60000 : 45000;
+                        while (!p.WaitForExit(250))
+                        {
+                            elapsed += 250;
+                            if ((loadId >= 0 && loadId != _currentLoadId) || elapsed >= timeoutMs)
+                            {
+                                try { p.Kill(); } catch { }
+                                try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
+                                return false;
+                            }
+                        }
+                        p.WaitForExit();
+
+                        if (loadId >= 0 && loadId != _currentLoadId)
+                        {
                             try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
                             return false;
                         }
-                    }
 
-                    if (loadId != _currentLoadId)
-                    {
+                        if (IsValidCachedAudio(tempFile))
+                        {
+                            try
+                            {
+                                if (File.Exists(targetFile)) File.Delete(targetFile);
+                                File.Move(tempFile, targetFile);
+                                return true;
+                            }
+                            catch
+                            {
+                                return IsValidCachedAudio(targetFile);
+                            }
+                        }
+
+                        if (errBuf.Length > 0)
+                        {
+                            LogAudioError(string.Format("yt-dlp failed ({0}, vid={1}, attempt={2}): {3}", exe, videoId, attempt + 1, errBuf.ToString().Trim().Replace("\r", " ").Replace("\n", " | ")));
+                        }
                         try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
-                        return false;
                     }
-
-                    if (IsValidCachedAudio(tempFile))
-                    {
-                        try
-                        {
-                            if (File.Exists(targetFile)) File.Delete(targetFile);
-                            File.Move(tempFile, targetFile);
-                            return true;
-                        }
-                        catch
-                        {
-                            return IsValidCachedAudio(targetFile);
-                        }
-                    }
+                }
+                catch (Exception ex)
+                {
+                    LogAudioError(string.Format("yt-dlp exception ({0}, vid={1}): {2}", exe, videoId, ex.Message));
                     try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
-                    return false;
                 }
             }
-            catch
-            {
-                try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
-                return false;
-            }
+            return false;
         }
 
         private bool DownloadYouTubeAudio(string videoId, string targetFile, int loadId)
@@ -9171,7 +9709,7 @@ namespace Dexplay
                 // 2. Try yt-dlp flat-playlist search (filter through IsOfficialAudioCandidate)
                 try
                 {
-                    ProcessStartInfo psi = new ProcessStartInfo("yt-dlp", string.Format("--dump-json --flat-playlist --js-runtimes node --encoding utf-8 \"ytsearch5:{0} official audio\"", query.Replace("\"", "")))
+                    ProcessStartInfo psi = new ProcessStartInfo("yt-dlp", string.Format("--dump-json --flat-playlist {0}--encoding utf-8 \"ytsearch5:{1} official audio\"", GetYtDlpJsArg(), query.Replace("\"", "")))
                     {
                         CreateNoWindow = true,
                         UseShellExecute = false,

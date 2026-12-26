@@ -26,7 +26,8 @@ Dexplay is a lightweight desktop audio workstation and player engineered as a st
 - **Crystal Clear Glassmorphic Design**: Custom vector-drawn translucent surfaces, multi-stop linear gradients, specular highlights, and adjustable glass clarity.
 - **Windows 10/11 Smart App Control (SAC) & High-DPI Ready**: Standardized application manifest (`app.manifest`) with `PerMonitorV2` DPI awareness and Windows 10/11 execution compatibility.
 - **Native Audio Interop**: Direct P/Invoke integration with C99 (`title_cleaner.dll`) and C++20 audio inspection (`audio_probe.exe`).
-- **DASH M4A Fixer**: Custom in-memory container parser that repairs YouTube DASH `edts` atom timestamp offsets on fragmented streams for seamless scrubbing.
+- **Safe MP4/M4A Container Repair**: Walks MP4 box headers to neutralize `edts` atoms in-place (`edts` → `free`) without shifting chunk offsets, validates `stco`/`co64` tables against `mdat` bounds, and auto-repairs legacy shift-corrupted cached streams before playback.
+- **Resilient Audio Engine & Recovery**: Verifies `HasAudio`, detects premature EOF decode stalls, propagates real `MediaFailed` diagnostics to `widget_error.log`, auto-recovers corrupted caches, and detects `node` availability for `yt-dlp` extraction.
 
 ---
 
